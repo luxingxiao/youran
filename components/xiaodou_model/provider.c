@@ -9,6 +9,9 @@
 #include "esp_random.h"
 #include "esp_timer.h"
 #include <inttypes.h>
+#include <stdatomic.h>
+#include "freertos/idf_additions.h"
+#include "esp_heap_caps.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -21,9 +24,12 @@ static bool conversation, reply_ready;
 
 static bool authenticated;
 
-esp_err_t xd_begin(void)
+// Only the startup task touches core until it publishes READY.
+enum startup_state { IDLE, STARTING, READY, FAILED };
+static atomic_int startup = ATOMIC_VAR_INIT(IDLE);
+
+static esp_err_t initialize_provider(void)
 {
-    if (core) return ESP_OK;
     if (!usb_serial_jtag_is_driver_installed()) {
         usb_serial_jtag_driver_config_t usb = {.tx_buffer_size = 512, .rx_buffer_size = 512};
         // USB is optional and only accepts a test-start character.
@@ -55,11 +61,35 @@ esp_err_t xd_begin(void)
     return err;
 }
 
+static void start_provider(void *arg)
+{
+    esp_err_t err = initialize_provider();
+    if (err != ESP_OK) ESP_LOGE("xiaodou", "Provider initialization failed: %s", esp_err_to_name(err));
+    atomic_store(&startup, err == ESP_OK ? READY : FAILED);
+    vTaskDeleteWithCaps(NULL);
+}
+
+esp_err_t xd_begin(void)
+{
+    int previous = atomic_load(&startup);
+    if (previous == READY || previous == STARTING) return ESP_OK;
+    if (!atomic_compare_exchange_strong(&startup, &previous, STARTING)) return ESP_OK;
+
+    // Flash cache can be disabled while NVS opens the credentials partition.
+    // The caller is the LVGL task and has its stack in PSRAM.
+    if (xTaskCreateWithCaps(start_provider, "xd_provider", 8192, NULL, 3, NULL,
+                            MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) != pdPASS) {
+        atomic_store(&startup, IDLE);
+        return ESP_ERR_NO_MEM;
+    }
+    return ESP_OK;
+}
+
 bool xd_is_reply(void) { return reply_ready; }
 
 esp_err_t xd_submit_text(const char *text)
 {
-    if (!core || pending || !text || !*text) return ESP_ERR_INVALID_STATE;
+    if (atomic_load(&startup) != READY || pending || !text || !*text) return ESP_ERR_INVALID_STATE;
     if (!wifi_manager_is_connected()) return ESP_ERR_WIFI_NOT_CONNECT;
     uint32_t id = esp_random() | 1;
     claw_core_request_t req = {.request_id=id, .session_id="xiaodou-voice", .user_text=text};
@@ -73,7 +103,7 @@ esp_err_t xd_submit_text(const char *text)
 
 esp_err_t xd_submit(void)
 {
-    if (!core || pending) return ESP_ERR_INVALID_STATE;
+    if (atomic_load(&startup) != READY || pending) return ESP_ERR_INVALID_STATE;
     if (!wifi_manager_is_connected()) return ESP_ERR_WIFI_NOT_CONNECT;
     int a = 100 + esp_random() % 890, b = 100 + esp_random() % 890;
     expected = a + b;
@@ -93,7 +123,12 @@ esp_err_t xd_submit(void)
 const char *xd_poll(void)
 {
     reply_ready = false;
-    if (!core) return NULL;
+    int state = atomic_load(&startup);
+    if (state == FAILED) {
+        atomic_store(&startup, IDLE);
+        return "模型初始化失败，请重新打开小豆";
+    }
+    if (state != READY) return NULL;
     if (!pending) {
         char cmd;
         if (usb_serial_jtag_is_driver_installed() && usb_serial_jtag_read_bytes(&cmd, 1, 0) == 1 && cmd == '?' && xd_submit() == ESP_OK)
