@@ -1,0 +1,1 @@
+LVGL Plus runtime sources from luxingxiao/lvglplus ad89a6e, with lvp_ui_embed for mounting a single A2UI page under a Brookesia-owned container. Expat sources from libexpat bbdb35e, configured as in the upstream ESP32 example. Each project’s license is included.

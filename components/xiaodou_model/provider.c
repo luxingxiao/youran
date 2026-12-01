@@ -16,7 +16,8 @@
 static claw_core_handle_t core;
 static uint32_t pending;
 static int expected;
-static char status[192];
+static char status[2048];
+static bool conversation, reply_ready;
 
 static bool authenticated;
 
@@ -54,6 +55,22 @@ esp_err_t xd_begin(void)
     return err;
 }
 
+bool xd_is_reply(void) { return reply_ready; }
+
+esp_err_t xd_submit_text(const char *text)
+{
+    if (!core || pending || !text || !*text) return ESP_ERR_INVALID_STATE;
+    if (!wifi_manager_is_connected()) return ESP_ERR_WIFI_NOT_CONNECT;
+    uint32_t id = esp_random() | 1;
+    claw_core_request_t req = {.request_id=id, .session_id="xiaodou-voice", .user_text=text};
+    esp_err_t err = claw_core_start_run(core, &req, 0);
+    if (err == ESP_OK) {
+        pending = id;
+        conversation = true;
+    }
+    return err;
+}
+
 esp_err_t xd_submit(void)
 {
     if (!core || pending) return ESP_ERR_INVALID_STATE;
@@ -75,6 +92,7 @@ esp_err_t xd_submit(void)
 
 const char *xd_poll(void)
 {
+    reply_ready = false;
     if (!core) return NULL;
     if (!pending) {
         char cmd;
@@ -84,6 +102,20 @@ const char *xd_poll(void)
     }
     claw_core_response_t response = {0};
     if (claw_core_receive_for(core, pending, &response, 2) != ESP_OK) return NULL;
+    if (conversation) {
+        reply_ready = response.status == CLAW_CORE_RESPONSE_STATUS_OK && response.text && response.text[0];
+        snprintf(status, sizeof(status), "%s", reply_ready ? response.text : "模型请求失败，请重试");
+        if (reply_ready && strlen(response.text) >= sizeof(status)) {
+            size_t cut = sizeof(status)-1;
+            while (cut && ((unsigned char)response.text[cut] & 0xc0) == 0x80) --cut;
+            status[cut] = 0;
+        }
+        conversation = false;
+        pending = 0;
+        claw_core_response_free(&response);
+        printf("XD_VOICE glm=%d\n", reply_ready);
+        return status;
+    }
     char answer[12];
     snprintf(answer, sizeof(answer), "%d", expected);
     bool valid = response.status == CLAW_CORE_RESPONSE_STATUS_OK && response.text && !strcmp(answer, response.text);

@@ -1,44 +1,229 @@
 #include "esp_brookesia.hpp"
 #include "app_support.hpp"
+#include "binding.hpp"
+#include "cJSON.h"
+#include "lvglplus_a2ui.h"
+#include "lvglplus_ui.h"
 #include "provider.h"
-
-LV_IMAGE_DECLARE(img_app_settings);
+#include "speech.hpp"
+#include <algorithm>
+#include <ctime>
+#include <deque>
+LV_IMAGE_DECLARE(img_xiaodou);
 
 namespace esp_brookesia::apps {
+namespace {
+constexpr char card[] =
+    R"({"version":"1.0","createSurface":{"surfaceId":"reply","catalogId":"urn:lvglplus:a2ui:mcu:1","dataModel":{},"components":[{"id":"root","component":"Column","children":["replay"]},{"id":"replay","component":"Button","child":"caption","action":{"event":{"name":"replay"}}},{"id":"caption","component":"Text","text":"再听一次"}]}})";
+const char *timestamp(void *) {
+    static char date[32];
+    time_t now = time(nullptr);
+    struct tm utc;
+    return gmtime_r(&now, &utc) && strftime(date, sizeof(date), "%FT%TZ", &utc) ? date : nullptr;
+}
+void style(lv_obj_t *obj) {
+    lv_obj_set_style_text_font(obj, &lv_font_zh_cn_16, 0);
+    if (lv_obj_check_type(obj, &lv_label_class) &&
+        !lv_obj_check_type(lv_obj_get_parent(obj), &lv_button_class)) {
+        lv_obj_set_width(obj, LV_PCT(100));
+        lv_label_set_long_mode(obj, LV_LABEL_LONG_WRAP);
+    }
+    for (unsigned i = 0; i < lv_obj_get_child_count(obj); ++i)
+        style(lv_obj_get_child(obj, i));
+}
+} // namespace
 class XiaodouModel final : public systems::phone::App {
-public:
-    XiaodouModel() : App("小豆", &img_app_settings, true, false, false) {}
-private:
-    lv_obj_t *root_ = nullptr, *status_ = nullptr;
+  public:
+    XiaodouModel() : App("小豆", &img_xiaodou, true, false, false) {}
+
+  private:
+    lv_obj_t *root_ = nullptr, *status_ = nullptr, *binding_ = nullptr, *panel_ = nullptr;
     lv_timer_t *timer_ = nullptr;
-    bool init() override { return true; }
+    lvp_a2ui *session_ = nullptr;
+    lvp_ui *view_ = nullptr;
+    std::string question_, answer_;
+    std::deque<std::string> history_;
+    bool recording_ = false, awaiting_ = false, discard_ = false, speak_next_ = false;
+    bool init() override {
+        xd_start_binding();
+        return true;
+    }
+
+    static int present(void *user, lvp_context *ctx) {
+        auto *app = static_cast<XiaodouModel *>(user);
+        auto *view = ctx ? lvp_ui_embed(ctx, app->panel_) : nullptr;
+        if (ctx && !view)
+            return 0;
+        lvp_ui_destroy(app->view_);
+        app->view_ = view;
+        if (view) {
+            style(app->panel_);
+            if (auto *page = lv_obj_get_child(app->panel_, -1)) {
+                lv_obj_add_flag(page, LV_OBJ_FLAG_SCROLLABLE);
+                lv_obj_set_scroll_dir(page, LV_DIR_VER);
+            }
+            lv_obj_add_flag(app->panel_, LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_scroll_dir(app->panel_, LV_DIR_VER);
+        }
+        return 1;
+    }
+    static int replay(void *user, const char *, const char *) {
+        auto *app = static_cast<XiaodouModel *>(user);
+        return xd_speak(app->answer_);
+    }
+    bool showReply() {
+        if (session_)
+            lvp_a2ui_destroy(session_);
+        lvp_a2ui_config cfg{
+            (uint16_t)round_ui::px(238), (uint16_t)round_ui::px(100), this, present, timestamp, replay};
+        session_ = lvp_a2ui_create(&cfg);
+        auto *json = cJSON_Parse(card);
+        auto *surface = cJSON_GetObjectItem(json, "createSurface");
+        // Split on UTF-8 boundaries to respect the renderer's per-value limit.
+        auto *components = cJSON_GetObjectItem(surface, "components");
+        auto *children = cJSON_GetObjectItem(cJSON_GetArrayItem(components, 0), "children");
+        size_t pos = 0;
+        int index = 0;
+        while (pos < answer_.size()) {
+            size_t end = std::min(answer_.size(), pos + LVP_STRING_MAX);
+            while (end < answer_.size() && (static_cast<unsigned char>(answer_[end]) & 0xc0) == 0x80)
+                --end;
+            std::string id = "line" + std::to_string(index);
+            auto *line = cJSON_CreateObject();
+            cJSON_AddStringToObject(line, "id", id.c_str());
+            cJSON_AddStringToObject(line, "component", "Text");
+            cJSON_AddStringToObject(line, "text", answer_.substr(pos, end - pos).c_str());
+            cJSON_AddItemToArray(components, line);
+            cJSON_InsertItemInArray(children, index++, cJSON_CreateString(id.c_str()));
+            pos = end;
+        }
+        char *payload = cJSON_PrintUnformatted(json);
+        char error[128]{};
+        bool ok = session_ && payload &&
+                  lvp_a2ui_receive(session_, payload, strlen(payload), error, sizeof(error)) == LVP_OK;
+        cJSON_free(payload);
+        cJSON_Delete(json);
+        printf("XD_VOICE a2ui=%d %s\n", ok, error);
+        return ok;
+    }
     bool run() override {
         root_ = app_ui::screen("小豆", tap, this);
-        status_ = app_ui::label(root_, "连上 Wi-Fi 后可直接调用 GLM-5.3。", 62, 116, 236, &lv_font_zh_cn_16);
-        auto *button = app_ui::button(root_, "验证直连模型", 92, 201, 176, 44, 1, tap, this, true);
-        if (xd_begin() != ESP_OK) {
-            app_ui::text(status_, "端侧 Agent 启动失败");
-            app_ui::enabled(button, false);
-        }
-        timer_ = lv_timer_create([](lv_timer_t *t) {
-            auto *app = static_cast<XiaodouModel *>(lv_timer_get_user_data(t));
-            if (const char *text = xd_poll()) app_ui::text(app->status_, text);
-        }, 100, this);
+        binding_ = app_ui::label(root_, "", 76, 75, 216, &lv_font_zh_cn_16);
+        status_ = app_ui::label(root_, "按住按钮说话", 56, 102, 252, &lv_font_zh_cn_16);
+        lv_obj_set_height(status_, round_ui::px(39));
+        panel_ = app_ui::box(root_, 60, 145, 240, 108, 0xffffff, 8);
+        auto *button = app_ui::button(root_, "按住说话", 98, 260, 166, 44, 1, tap, this, true);
+        for (auto code : {LV_EVENT_PRESSED, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST})
+            lv_obj_add_event_cb(button, voiceEvent, code, this);
+        if (xd_begin() != ESP_OK)
+            app_ui::text(status_, "模型初始化失败");
+        timer_ = lv_timer_create(
+            [](lv_timer_t *t) { static_cast<XiaodouModel *>(lv_timer_get_user_data(t))->tick(); }, 100,
+            this);
         return true;
     }
     static void tap(lv_event_t *event) {
         auto *app = static_cast<XiaodouModel *>(lv_event_get_user_data(event));
-        if (!app_ui::action(event)) { app->notifyCoreClosed(); return; }
-        auto err = xd_submit();
-        if (err == ESP_OK) app_ui::text(app->status_, "正在等待模型回复…");
-        else if (err != ESP_ERR_INVALID_STATE) app_ui::text(app->status_, "请检查 Wi-Fi 连接后重试");
+        if (!app_ui::action(event))
+            app->notifyCoreClosed();
+    }
+    static void voiceEvent(lv_event_t *e) {
+        auto *app = static_cast<XiaodouModel *>(lv_event_get_user_data(e));
+        auto code = lv_event_get_code(e);
+        if (code == LV_EVENT_PRESSED && !app->awaiting_) {
+            XiaozhiActivationClient::Info info;
+            if (!xd_connection(info)) {
+                app_ui::text(app->status_, "请先联网并绑定设备");
+                return;
+            }
+            app->recording_ = xd_record();
+            app_ui::text(app->status_, app->recording_ ? "正在听，松开发送" : "请等待本轮结束");
+        } else if (app->recording_ && code != LV_EVENT_PRESSED) {
+            app->recording_ = false;
+            if (code == LV_EVENT_PRESS_LOST) {
+                xd_cancel_voice();
+                app_ui::text(app->status_, "已取消");
+            } else {
+                xd_release();
+                app_ui::text(app->status_, "正在转写…");
+            }
+        }
+    }
+    void tick() {
+        char binding[96];
+        xd_binding_status(binding, sizeof(binding));
+        if (strcmp(lv_label_get_text(binding_), binding))
+            app_ui::text(binding_, binding);
+        if (speak_next_) {
+            speak_next_ = false;
+            if (!xd_speak(answer_))
+                app_ui::text(status_, "请点击再听一次");
+        }
+        std::string text;
+        bool ok = false;
+        if (xd_take_voice(text, ok)) {
+            app_ui::text(status_, text.c_str());
+            if (ok) {
+                std::string prompt = "请用简短中文直接回答当前问题。\n";
+                for (const auto &turn : history_)
+                    prompt += turn;
+                prompt += "当前问题：" + text;
+                if (xd_submit_text(prompt.c_str()) == ESP_OK) {
+                    awaiting_ = true;
+                    question_ = text;
+                } else
+                    app_ui::text(status_, "模型未就绪，请重试");
+            }
+        }
+        const char *response = xd_poll();
+        if (!response)
+            return;
+        awaiting_ = false;
+        if (discard_) {
+            discard_ = false;
+            return;
+        }
+        if (!xd_is_reply()) {
+            app_ui::text(status_, response);
+            return;
+        }
+        answer_ = response;
+        history_.push_back("用户：" + question_ + "\n小豆：" + answer_ + "\n");
+        while (history_.size() > 3)
+            history_.pop_front();
+        speak_next_ = showReply();
+        if (!speak_next_)
+            app_ui::text(status_, "回复界面加载失败");
     }
     bool back() override { return notifyCoreClosed(); }
     bool close() override {
-        if (timer_) lv_timer_delete(timer_);
-        if (root_) lv_obj_delete(root_);
+        xd_cancel_voice();
+        recording_ = false;
+        speak_next_ = false;
+        discard_ = awaiting_;
+        if (timer_)
+            lv_timer_delete(timer_);
+        if (session_)
+            lvp_a2ui_destroy(session_);
+        if (root_)
+            lv_obj_delete(root_);
         timer_ = nullptr;
+        session_ = nullptr;
         root_ = nullptr;
+        return true;
+    }
+    bool pause() override {
+        xd_cancel_voice();
+        recording_ = false;
+        speak_next_ = false;
+        if (timer_)
+            lv_timer_pause(timer_);
+        discard_ = awaiting_;
+        return true;
+    }
+    bool resume() override {
+        if (timer_)
+            lv_timer_resume(timer_);
         return true;
     }
     bool deinit() override { return close(); }
@@ -47,4 +232,4 @@ ESP_UTILS_REGISTER_PLUGIN_WITH_CONSTRUCTOR(systems::base::App, XiaodouModel, "�
     static auto app = std::make_shared<XiaodouModel>();
     return app;
 })
-}
+} // namespace esp_brookesia::apps
