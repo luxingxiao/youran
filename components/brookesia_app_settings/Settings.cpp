@@ -476,8 +476,9 @@ void Settings::showPasswordDialog(const char *ssid)
 
     /* 绑定键盘：点击输入框弹出键盘 */
     pw_kb_ = lv_keyboard_create(lv_layer_top());
-    lv_obj_set_size(pw_kb_, LV_PCT(100), LV_PCT(46));
-    lv_obj_align(pw_kb_, LV_ALIGN_BOTTOM_MID, 0, 0);
+    // Keep the outer keys inside the circular glass as well as below the card.
+    lv_obj_set_size(pw_kb_, round_ui::px(266), round_ui::px(121));
+    lv_obj_align(pw_kb_, LV_ALIGN_BOTTOM_MID, 0, -round_ui::px(64));
     lv_keyboard_set_textarea(pw_kb_, pw_ta_);
     lv_keyboard_set_mode(pw_kb_, LV_KEYBOARD_MODE_TEXT_LOWER);
     lv_obj_add_flag(pw_kb_, LV_OBJ_FLAG_HIDDEN);
