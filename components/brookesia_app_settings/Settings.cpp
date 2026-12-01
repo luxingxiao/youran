@@ -204,7 +204,7 @@ void Settings::show(Page page)
         lv_obj_set_style_text_align(qr_hint_, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_center(qr_hint_);
         auto *card=box(body_,0,224,CONTENT_W,92);
-        values_[0]=label(card,"",12,14,224,&lv_font_montserrat_20);
+        values_[0]=label(card,"",12,14,224,&lv_font_zh_cn_16);
         label(card,"密码：" WIFI_PROVISION_PASSWORD,12,40,224,&lv_font_zh_cn_16,MUTED);
         label(card,WIFI_PROVISION_URL,12,64,224,&lv_font_montserrat_18,ACCENT);
         label(body_,"加入后打开 192.168.4.1\n输入 2.4 GHz Wi-Fi 信息。",8,324,232,&lv_font_zh_cn_16,MUTED);

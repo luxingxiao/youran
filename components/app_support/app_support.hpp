@@ -32,7 +32,7 @@ inline lv_obj_t *button(lv_obj_t *p,const char *s,int x,int y,int w,int h,int ac
     lv_obj_set_style_opa(o,LV_OPA_40,LV_STATE_DISABLED);
     lv_obj_set_user_data(o,reinterpret_cast<void *>(static_cast<intptr_t>(action)));
     lv_obj_add_event_cb(o,cb,LV_EVENT_CLICKED,ctx);
-    auto *l=label(o,s,0,0,w,&lv_font_montserrat_20,primary?0xffffff:INK);
+    auto *l=label(o,s,0,0,w,&lv_font_zh_cn_16,primary?0xffffff:INK);
     lv_obj_set_style_text_align(l,LV_TEXT_ALIGN_CENTER,0); lv_obj_center(l); return o;
 }
 inline int action(lv_event_t *e) { return static_cast<int>(reinterpret_cast<intptr_t>(lv_obj_get_user_data(static_cast<lv_obj_t *>(lv_event_get_target(e))))); }

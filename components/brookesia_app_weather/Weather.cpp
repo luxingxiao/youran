@@ -48,7 +48,7 @@ bool Weather::run() {
     refresh_button_=toolbar_button(root_,LV_SYMBOL_REFRESH,248,1,event,this);
     city_=label(root_,"天气",66,88,228,&lv_font_zh_cn_16,TEXT);
     lv_obj_set_style_text_align(city_,LV_TEXT_ALIGN_CENTER,0); single_line(city_);
-    date_=label(root_,"--",66,119,228,&lv_font_montserrat_16,SECONDARY);
+    date_=label(root_,"--",66,119,228,&lv_font_zh_cn_16,SECONDARY);
     lv_obj_set_style_text_align(date_,LV_TEXT_ALIGN_CENTER,0); single_line(date_);
     icon_=lv_image_create(root_); lv_image_set_src(icon_,&weather_icons[WEATHER_UNKNOWN]);
     lv_image_set_pivot(icon_,0,0); lv_image_set_scale(icon_,round_ui::px(144));
@@ -62,10 +62,10 @@ bool Weather::run() {
     label(details,"风速",126,8,96,&lv_font_zh_cn_16,SECONDARY);
     humidity_=label(details,"-- %",12,28,96,&lv_font_montserrat_26,TEXT);
     wind_=label(details,"-- m/s",126,26,96,&lv_font_montserrat_20,TEXT); single_line(wind_);
-    direction_=label(details,"--",126,46,96,&lv_font_montserrat_16,SECONDARY); single_line(direction_);
+    direction_=label(details,"--",126,46,96,&lv_font_zh_cn_16,SECONDARY); single_line(direction_);
     status_dot_=box(root_,102,307,6,6,SECONDARY,LV_RADIUS_CIRCLE);
     status_=label(root_,"等待 Wi-Fi",114,302,150,&lv_font_zh_cn_16,SECONDARY); single_line(status_);
-    message_=label(root_,"",102,322,156,&lv_font_montserrat_16,SECONDARY);
+    message_=label(root_,"",102,322,156,&lv_font_zh_cn_16,SECONDARY);
     lv_obj_set_height(message_, round_ui::px(16)); lv_label_set_long_mode(message_,LV_LABEL_LONG_SCROLL_CIRCULAR);
     icon_condition_=-1; status_color_=0;
     timer_=lv_timer_create(poll,500,this);

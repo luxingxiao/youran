@@ -53,7 +53,7 @@ lv_obj_t *button(lv_obj_t *parent, const char *caption, int x, int y, int width,
     lv_obj_set_style_border_width(obj, 1, 0);
     lv_obj_set_style_border_color(obj, lv_color_black(), 0);
     lv_obj_set_style_radius(obj, round_ui::px(8), 0);
-    lv_obj_set_style_text_font(obj, &lv_font_montserrat_20, 0);
+    lv_obj_set_style_text_font(obj, &lv_font_zh_cn_16, 0);
     lv_obj_set_style_text_color(obj, lv_color_black(), 0);
     lv_obj_set_style_bg_color(obj, lv_color_black(), LV_STATE_PRESSED);
     lv_obj_set_style_text_color(obj, lv_color_white(), LV_STATE_PRESSED);
