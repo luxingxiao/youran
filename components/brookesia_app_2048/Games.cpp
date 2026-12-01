@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <new>
 LV_IMAGE_DECLARE(img_app_2048);
-LV_FONT_DECLARE(lv_font_zh_cn_16);
+LV_FONT_DECLARE(lv_font_zh_cn_20);
 using namespace app_ui;
 namespace {
 esp_brookesia::systems::phone::App::Config game_config()
@@ -26,8 +26,8 @@ bool Games::run() {
     root_=screen("2048",event,this);
     button(root_,LV_SYMBOL_REFRESH,248,40,36,36,1,event,this,true);
     auto *a=box(root_,76,82,100,28),*b=box(root_,184,82,100,28);
-    label(a,"得分",6,8,40,&lv_font_zh_cn_16,MUTED);
-    label(b,"最佳",6,8,40,&lv_font_zh_cn_16,MUTED);
+    label(a,"得分",6,8,40,&lv_font_zh_cn_20,MUTED);
+    label(b,"最佳",6,8,40,&lv_font_zh_cn_20,MUTED);
     score_=label(a,"0",46,6,48,&lv_font_montserrat_18);
     best_=label(b,"0",46,6,48,&lv_font_montserrat_18);
     lv_obj_set_style_text_align(score_,LV_TEXT_ALIGN_RIGHT,0);
@@ -41,7 +41,7 @@ bool Games::run() {
         numbers_[i]=label(cells_[i],"",0,0,46,&lv_font_montserrat_26);
         lv_obj_set_style_text_align(numbers_[i],LV_TEXT_ALIGN_CENTER,0); lv_obj_center(numbers_[i]);
     }
-    hint_=label(root_,"滑动合并",110,330,140,&lv_font_zh_cn_16,MUTED);
+    hint_=label(root_,"滑动合并",110,330,140,&lv_font_zh_cn_20,MUTED);
     lv_obj_set_style_text_align(hint_,LV_TEXT_ALIGN_CENTER,0);
     bool empty=true;
     for(const auto &row:game_.cells) for(auto n:row) if(n) empty=false;

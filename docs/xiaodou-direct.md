@@ -37,7 +37,7 @@ python scripts/direct-model.py PORT
 
 首次联网时，小豆通过 HTTPS 请求小智设备服务。若屏幕显示六位码，在小智控制台进入目标智能体，选择添加设备并输入完整验证码。设备使用保存在 NVS 的 UUID 与自身的设备标识，绑定后再次开机会自动检查状态。[小智控制台](https://xiaozhi.me/console/agents)
 
-打开小豆并按住「按住说话」。设备以 16 kHz 录入最长 15 秒的普通话，松开后通过小智 WebSocket 协议发送 Opus 音频，接收服务端的 stt 文本。板上的 ESP-Claw 使用原有 TokenHub 凭证将文字提交给 GLM-5.3。界面先用 LVGL Plus A2UI 渲染回答和重播按钮，再用 ESP-TTS 播放同一段回答。会话在内存中保留最近三轮问答。升级请使用完整 flash 目标写入分区表和 TTS 语音数据。[小智协议](https://github.com/78/xiaozhi-esp32/blob/main/docs/websocket.md)
+打开小豆并按住「按住说话」。设备以 16 kHz 录入最长 15 秒的普通话，松开后通过小智 WebSocket 协议发送 Opus 音频，接收服务端的 stt 文本。板上的 ESP-Claw 使用原有 TokenHub 凭证将文字提交给 GLM-5.3。小豆先根据模型返回的标题、正文或要点，用 LVGL Plus A2UI 显示全屏回答页，再用 ESP-TTS 播报。轻点顶部关闭按钮或短按实体 BOOT 键返回说话按钮，长按 BOOT 键一秒返回桌面。会话在内存中保留最近三轮问答。升级请使用完整 flash 目标写入分区表和 TTS 语音数据。[小智协议](https://github.com/78/xiaozhi-esp32/blob/main/docs/websocket.md)
 
 激活客户端基于 Waveshare ESP32-S3-Touch-AMOLED 示例的 XiaozhiActivationClient（Apache-2.0）。语音连接使用小智 OTA 返回的设备专属 WebSocket 配置。小智令牌和 TokenHub 密钥用于各自服务。
 

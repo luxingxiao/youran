@@ -13,7 +13,7 @@
 #include <new>
 
 LV_IMAGE_DECLARE(img_app_settings);
-LV_FONT_DECLARE(lv_font_zh_cn_16);
+LV_FONT_DECLARE(lv_font_zh_cn_20);
 
 namespace {
 constexpr uint32_t BACKGROUND = 0xf3f6fb, INK = 0x1d2b42, MUTED = 0x78859a, ACCENT = 0x376df6;
@@ -21,7 +21,7 @@ constexpr int CONTENT_W = 248;
 enum Action { BACK = 1, OPEN_STATUS, OPEN_WIFI, OPEN_ABOUT, SCAN, PREVIOUS, NEXT, BRIGHTNESS, VOLUME, OPEN_SETUP, WIFI_DISCONNECT, OPEN_BLE, SCAN_BLE, ADVERTISE_BLE, DISCONNECT_BLE, BLE_ROW = 100 };
 
 lv_obj_t *label(lv_obj_t *parent, const char *text, int x, int y, int width,
-                const lv_font_t *font = &lv_font_zh_cn_16, uint32_t color = INK)
+                const lv_font_t *font = &lv_font_zh_cn_20, uint32_t color = INK)
 {
     auto *obj = lv_label_create(parent);
     lv_obj_set_pos(obj, round_ui::px(x), round_ui::px(y));
@@ -57,7 +57,7 @@ lv_obj_t *button(lv_obj_t *parent, const char *text, int x, int y, int w, int h,
     lv_obj_add_event_cb(obj, callback, LV_EVENT_CLICKED, context);
     if (text) {
         const bool arrow = action == BACK || action == PREVIOUS || action == NEXT;
-        auto *caption = label(obj, text, 0, 0, w, arrow ? &lv_font_montserrat_20 : &lv_font_zh_cn_16,
+        auto *caption = label(obj, text, 0, 0, w, arrow ? &lv_font_montserrat_20 : &lv_font_zh_cn_20,
                               primary ? 0xffffff : INK);
         lv_obj_set_style_text_align(caption, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_center(caption);
@@ -93,7 +93,7 @@ bool Settings::run()
     lv_obj_set_style_radius(root_, round_ui::px(0), 0);
     lv_obj_set_style_bg_color(root_, lv_color_hex(BACKGROUND), 0);
     button(root_, LV_SYMBOL_LEFT, 76, 40, 36, 36, BACK, event, this);
-    title_ = label(root_, "设置", 118, 46, 166, &lv_font_zh_cn_16);
+    title_ = label(root_, "设置", 118, 46, 166, &lv_font_zh_cn_20);
     body_ = box(root_, (360-CONTENT_W)/2, 88, CONTENT_W, 210);
     lv_obj_set_style_bg_opa(body_, LV_OPA_TRANSP, 0);
     lv_obj_add_flag(body_, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
@@ -101,7 +101,7 @@ bool Settings::run()
     lv_obj_set_scrollbar_mode(body_, LV_SCROLLBAR_MODE_ACTIVE);
     lv_obj_set_scroll_dir(body_, LV_DIR_VER);
     lv_obj_set_style_pad_bottom(body_, round_ui::px(12), 0);
-    scroll_hint_ = label(root_, "滚动查看详情", 108, 316, 144, &lv_font_zh_cn_16, MUTED);
+    scroll_hint_ = label(root_, "滚动查看详情", 108, 316, 144, &lv_font_zh_cn_20, MUTED);
     lv_obj_set_style_text_align(scroll_hint_, LV_TEXT_ALIGN_CENTER, 0);
     show(HOME);
     timer_ = lv_timer_create(poll, 150, this);
@@ -140,7 +140,7 @@ void Settings::show(Page page)
         for (int i = 0; i < 2; ++i) {
             auto *card = box(body_, 0, i * 64, CONTENT_W, 56);
             label(card, icons[i], 12, 6, 22, &lv_font_montserrat_18, ACCENT);
-            label(card, names[i], 40, 6, 136, &lv_font_zh_cn_16);
+            label(card, names[i], 40, 6, 136, &lv_font_zh_cn_20);
             percent_[i] = label(card, "", 180, 6, 54, &lv_font_montserrat_18);
             lv_obj_set_style_text_align(percent_[i], LV_TEXT_ALIGN_RIGHT, 0);
             sliders_[i] = lv_slider_create(card);
@@ -154,7 +154,7 @@ void Settings::show(Page page)
             lv_obj_remove_flag(sliders_[i], LV_OBJ_FLAG_GESTURE_BUBBLE);
             lv_obj_set_user_data(sliders_[i], reinterpret_cast<void *>(i == 0 ? BRIGHTNESS : VOLUME));
             lv_obj_add_event_cb(sliders_[i], event, LV_EVENT_ALL, this);
-            notes_[i] = label(card, "", 14, 43, 220, &lv_font_zh_cn_16, MUTED);
+            notes_[i] = label(card, "", 14, 43, 220, &lv_font_zh_cn_20, MUTED);
             lv_label_set_long_mode(notes_[i], LV_LABEL_LONG_DOT);
         }
         enabled(sliders_[1], BSP_CAPS_AUDIO_SPEAKER);
@@ -163,7 +163,7 @@ void Settings::show(Page page)
         for (int i = 0; i < 5; ++i) {
             auto *tile = button(body_, nullptr, (i % 2) * 128, 128 + (i / 2) * 42,
                                 120, 36, actions[i], event, this);
-            auto *caption = label(tile, titles[i], 6, 0, 108, &lv_font_zh_cn_16);
+            auto *caption = label(tile, titles[i], 6, 0, 108, &lv_font_zh_cn_20);
             lv_obj_set_style_text_align(caption, LV_TEXT_ALIGN_CENTER, 0);
             lv_obj_center(caption);
         }
@@ -171,23 +171,23 @@ void Settings::show(Page page)
         set_text(title_, "Wi-Fi 扫描");
         scan_button_ = button(body_, "重新扫描", 0, 0, 120, 40, SCAN, event, this, true);
         wifi_disconnect_ = button(body_, "断开 Wi-Fi", 128, 0, 120, 40, WIFI_DISCONNECT, event, this);
-        values_[0] = label(body_, "", 4, 51, 240, &lv_font_zh_cn_16, MUTED);
+        values_[0] = label(body_, "", 4, 51, 240, &lv_font_zh_cn_20, MUTED);
         for (int i = 0; i < 4; ++i) {
             scan_rows_[i] = box(body_, 0, 74 + i * 68, CONTENT_W, 62);
             lv_obj_add_flag(scan_rows_[i], LV_OBJ_FLAG_CLICKABLE);
             lv_obj_set_user_data(scan_rows_[i], reinterpret_cast<void *>(static_cast<intptr_t>(i)));
             lv_obj_add_event_cb(scan_rows_[i], wifi_row_event, LV_EVENT_CLICKED, this);
-            scan_names_[i] = label(scan_rows_[i], "", 12, 9, 224, &lv_font_zh_cn_16);
+            scan_names_[i] = label(scan_rows_[i], "", 12, 9, 224, &lv_font_zh_cn_20);
             lv_label_set_long_mode(scan_names_[i], LV_LABEL_LONG_DOT);
-            scan_details_[i] = label(scan_rows_[i], "", 12, 37, 224, &lv_font_zh_cn_16, MUTED);
+            scan_details_[i] = label(scan_rows_[i], "", 12, 37, 224, &lv_font_zh_cn_20, MUTED);
         }
         previous_ = button(body_, LV_SYMBOL_LEFT, 0, 354, 52, 36, PREVIOUS, event, this);
         next_ = button(body_, LV_SYMBOL_RIGHT, 196, 354, 52, 36, NEXT, event, this);
-        values_[1] = label(body_, "", 58, 364, 132, &lv_font_zh_cn_16, MUTED);
+        values_[1] = label(body_, "", 58, 364, 132, &lv_font_zh_cn_20, MUTED);
         lv_obj_set_style_text_align(values_[1], LV_TEXT_ALIGN_CENTER, 0);
     } else if (page == PROVISION) {
         set_text(title_, "Wi-Fi 设置");
-        auto *intro = label(body_, "扫描加入设备热点", 0, 0, CONTENT_W, &lv_font_zh_cn_16);
+        auto *intro = label(body_, "扫描加入设备热点", 0, 0, CONTENT_W, &lv_font_zh_cn_20);
         lv_obj_set_style_text_align(intro, LV_TEXT_ALIGN_CENTER, 0);
         auto *qr_card = box(body_, 0, 28, CONTENT_W, 168);
         qr_ = lv_qrcode_create(qr_card);
@@ -200,37 +200,37 @@ void Settings::show(Page page)
             lv_obj_remove_flag(qr_, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
             lv_obj_add_flag(qr_, LV_OBJ_FLAG_HIDDEN);
         }
-        qr_hint_ = label(qr_card, "正在启动热点...", 12, 0, 224, &lv_font_zh_cn_16, MUTED);
+        qr_hint_ = label(qr_card, "正在启动热点...", 12, 0, 224, &lv_font_zh_cn_20, MUTED);
         lv_obj_set_style_text_align(qr_hint_, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_center(qr_hint_);
         auto *card=box(body_,0,224,CONTENT_W,92);
-        values_[0]=label(card,"",12,14,224,&lv_font_zh_cn_16);
-        label(card,"密码：" WIFI_PROVISION_PASSWORD,12,40,224,&lv_font_zh_cn_16,MUTED);
+        values_[0]=label(card,"",12,14,224,&lv_font_zh_cn_20);
+        label(card,"密码：" WIFI_PROVISION_PASSWORD,12,40,224,&lv_font_zh_cn_20,MUTED);
         label(card,WIFI_PROVISION_URL,12,64,224,&lv_font_montserrat_18,ACCENT);
-        label(body_,"加入后打开 192.168.4.1\n输入 2.4 GHz Wi-Fi 信息。",8,324,232,&lv_font_zh_cn_16,MUTED);
-        values_[1]=label(body_,"",8,360,232,&lv_font_zh_cn_16,ACCENT);
+        label(body_,"加入后打开 192.168.4.1\n输入 2.4 GHz Wi-Fi 信息。",8,324,232,&lv_font_zh_cn_20,MUTED);
+        values_[1]=label(body_,"",8,360,232,&lv_font_zh_cn_20,ACCENT);
     } else if (page == BLUETOOTH) {
         set_text(title_, "蓝牙");
         ble_started_ = youran_ble_start();
-        values_[0] = label(body_, "", 4, 0, 240, &lv_font_zh_cn_16);
+        values_[0] = label(body_, "", 4, 0, 240, &lv_font_zh_cn_20);
         ble_scan_ = button(body_, "扫描设备", 0, 54, 120, 40, SCAN_BLE, event, this);
         ble_advertise_ = button(body_, "允许连接", 128, 54, 120, 40, ADVERTISE_BLE, event, this);
         ble_disconnect_ = button(body_, "断开连接", 0, 102, CONTENT_W, 40, DISCONNECT_BLE, event, this);
     } else if (page == STATUS) {
         set_text(title_, "连接状态");
-        values_[0] = label(body_, "Wi-Fi", 8, 4, 80, &lv_font_zh_cn_16, MUTED);
-        values_[1] = label(body_, "", 90, 4, 146, &lv_font_zh_cn_16);
-        values_[2] = label(body_, "蓝牙", 8, 60, 80, &lv_font_zh_cn_16, MUTED);
-        values_[3] = label(body_, "", 90, 60, 146, &lv_font_zh_cn_16);
-        values_[4] = label(body_, "位置", 8, 116, 80, &lv_font_zh_cn_16, MUTED);
-        values_[5] = label(body_, "", 90, 116, 146, &lv_font_zh_cn_16);
-        values_[6] = label(body_, "电池", 8, 172, 80, &lv_font_zh_cn_16, MUTED);
-        values_[7] = label(body_, "", 90, 172, 146, &lv_font_zh_cn_16);
+        values_[0] = label(body_, "Wi-Fi", 8, 4, 80, &lv_font_zh_cn_20, MUTED);
+        values_[1] = label(body_, "", 90, 4, 146, &lv_font_zh_cn_20);
+        values_[2] = label(body_, "蓝牙", 8, 60, 80, &lv_font_zh_cn_20, MUTED);
+        values_[3] = label(body_, "", 90, 60, 146, &lv_font_zh_cn_20);
+        values_[4] = label(body_, "位置", 8, 116, 80, &lv_font_zh_cn_20, MUTED);
+        values_[5] = label(body_, "", 90, 116, 146, &lv_font_zh_cn_20);
+        values_[6] = label(body_, "电池", 8, 172, 80, &lv_font_zh_cn_20, MUTED);
+        values_[7] = label(body_, "", 90, 172, 146, &lv_font_zh_cn_20);
         wifi_disconnect_ = button(body_, "断开 Wi-Fi", 0, 228, CONTENT_W, 40, WIFI_DISCONNECT, event, this);
         button(body_, "蓝牙", 0, 278, CONTENT_W, 40, OPEN_BLE, event, this);
     } else {
         set_text(title_, "关于");
-        label(body_, "悠然\nESP32-S3 AMOLED 1.75C", 8, 4, 232, &lv_font_zh_cn_16);
+        label(body_, "悠然\nESP32-S3 AMOLED 1.75C", 8, 4, 232, &lv_font_zh_cn_20);
         settings_snapshot_t snapshot;
         settings_service_snapshot(&snapshot);
         char flash[24], psram[24];
@@ -240,8 +240,8 @@ void Settings::show(Page page)
         const char *texts[] = {snapshot.firmware, snapshot.sdk, "466 x 466", flash, psram, snapshot.mac};
         for (int i = 0; i < 6; ++i) {
             auto *row = box(body_, 0, 84 + i * 50, CONTENT_W, 44);
-            label(row, names[i], 12, 14, 76, &lv_font_zh_cn_16, MUTED);
-            auto *value = label(row, texts[i], 90, 14, 146, &lv_font_zh_cn_16);
+            label(row, names[i], 12, 14, 76, &lv_font_zh_cn_20, MUTED);
+            auto *value = label(row, texts[i], 90, 14, 146, &lv_font_zh_cn_20);
             lv_obj_set_style_text_align(value, LV_TEXT_ALIGN_RIGHT, 0);
         }
     }
@@ -507,7 +507,7 @@ void Settings::showPasswordDialog(const char *ssid)
     pw_label_ = lv_label_create(card);
     lv_label_set_text(pw_label_, title);
     lv_obj_set_style_text_color(pw_label_, lv_color_white(), 0);
-    lv_obj_set_style_text_font(pw_label_, &lv_font_zh_cn_16, 0);
+    lv_obj_set_style_text_font(pw_label_, &lv_font_zh_cn_20, 0);
     lv_obj_align(pw_label_, LV_ALIGN_TOP_MID, 0, 12);
     lv_label_set_long_mode(pw_label_, LV_LABEL_LONG_DOT);
     lv_obj_set_width(pw_label_, 260);
@@ -520,7 +520,7 @@ void Settings::showPasswordDialog(const char *ssid)
     lv_textarea_set_one_line(pw_ta_, true);
     lv_textarea_set_password_mode(pw_ta_, true);
     lv_textarea_set_max_length(pw_ta_, 64);
-    lv_obj_set_style_text_font(pw_ta_, &lv_font_zh_cn_16, 0);
+    lv_obj_set_style_text_font(pw_ta_, &lv_font_zh_cn_20, 0);
     lv_obj_set_style_text_color(pw_ta_, lv_color_white(), 0);
     lv_obj_set_style_bg_color(pw_ta_, lv_color_hex(0x374151), 0);
     lv_obj_set_style_bg_opa(pw_ta_, LV_OPA_COVER, 0);
@@ -556,7 +556,7 @@ void Settings::showPasswordDialog(const char *ssid)
     lv_obj_t *connect_lbl = lv_label_create(connect_btn);
     lv_label_set_text(connect_lbl, "连接");
     lv_obj_center(connect_lbl);
-    lv_obj_set_style_text_font(connect_lbl, &lv_font_zh_cn_16, 0);
+    lv_obj_set_style_text_font(connect_lbl, &lv_font_zh_cn_20, 0);
     lv_obj_set_style_text_color(connect_lbl, lv_color_white(), 0);
 
     lv_obj_t *hide_btn = lv_button_create(card);
@@ -567,7 +567,7 @@ void Settings::showPasswordDialog(const char *ssid)
         lv_obj_add_flag(keyboard, LV_OBJ_FLAG_HIDDEN);
     }, LV_EVENT_CLICKED, pw_kb_);
     auto *hide_label = lv_label_create(hide_btn);
-    lv_obj_set_style_text_font(hide_label, &lv_font_zh_cn_16, 0);
+    lv_obj_set_style_text_font(hide_label, &lv_font_zh_cn_20, 0);
     lv_label_set_text(hide_label, "收起键盘");
     lv_obj_center(hide_label);
 
@@ -582,7 +582,7 @@ void Settings::showPasswordDialog(const char *ssid)
     lv_obj_t *cancel_lbl = lv_label_create(cancel_btn);
     lv_label_set_text(cancel_lbl, "取消");
     lv_obj_center(cancel_lbl);
-    lv_obj_set_style_text_font(cancel_lbl, &lv_font_zh_cn_16, 0);
+    lv_obj_set_style_text_font(cancel_lbl, &lv_font_zh_cn_20, 0);
     lv_obj_set_style_text_color(cancel_lbl, lv_color_white(), 0);
 }
 

@@ -10,7 +10,7 @@
 #include <new>
 
 LV_IMAGE_DECLARE(img_app_button_test);
-LV_FONT_DECLARE(lv_font_zh_cn_16);
+LV_FONT_DECLARE(lv_font_zh_cn_20);
 
 namespace {
 constexpr uint32_t GREEN = 0x188563, ERROR = 0xc64f55;
@@ -65,14 +65,14 @@ ButtonTest::Card ButtonTest::createCard(const char *name, const char *signal, in
     card.panel = box(root_, 56, y, 248, 110);
     lv_obj_set_style_border_width(card.panel, 1, 0);
     lv_obj_set_style_border_color(card.panel, lv_color_hex(0xe4eaf2), 0);
-    label(card.panel, name, 16, 15, 112, &lv_font_zh_cn_16);
-    label(card.panel, signal, 16, 46, 220, &lv_font_zh_cn_16, MUTED);
+    label(card.panel, name, 16, 15, 112, &lv_font_zh_cn_20);
+    label(card.panel, signal, 16, 46, 220, &lv_font_zh_cn_20, MUTED);
     card.badge = box(card.panel, 144, 14, 88, 28, 0xf0f3f8, 8);
-    card.state = label(card.badge, "等待中", 0, 0, 88, &lv_font_zh_cn_16, MUTED);
+    card.state = label(card.badge, "等待中", 0, 0, 88, &lv_font_zh_cn_20, MUTED);
     lv_obj_set_style_text_align(card.state, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_center(card.state);
-    card.count = label(card.panel, "按压次数：0", 16, 80, 110, &lv_font_zh_cn_16);
-    card.result = label(card.panel, "未测试", 130, 81, 102, &lv_font_zh_cn_16, MUTED);
+    card.count = label(card.panel, "按压次数：0", 16, 80, 110, &lv_font_zh_cn_20);
+    card.result = label(card.panel, "未测试", 130, 81, 102, &lv_font_zh_cn_20, MUTED);
     lv_obj_set_style_text_align(card.result, LV_TEXT_ALIGN_RIGHT, 0);
     return card;
 }
@@ -80,11 +80,11 @@ bool ButtonTest::run()
 {
     root_ = screen("按键测试", event, this);
     label(root_, "按下 BOOT，然后松开", 72, 84, 216,
-          &lv_font_zh_cn_16, MUTED);
+          &lv_font_zh_cn_20, MUTED);
     cards_[0] = createCard("BOOT", "GPIO0 / 低电平有效", 100);
-    summary_ = label(root_, "0 / 1 按键通过", 66, 230, 228, &lv_font_zh_cn_16);
+    summary_ = label(root_, "0 / 1 按键通过", 66, 230, 228, &lv_font_zh_cn_20);
     hint_ = label(root_, "就绪。按下并松开 BOOT。", 66, 260, 228,
-                  &lv_font_zh_cn_16, MUTED);
+                  &lv_font_zh_cn_20, MUTED);
     lv_obj_set_style_text_align(summary_, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_align(hint_, LV_TEXT_ALIGN_CENTER, 0);
     progress_ = lv_bar_create(root_);
