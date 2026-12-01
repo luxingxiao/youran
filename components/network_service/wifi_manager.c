@@ -34,7 +34,7 @@
 static const char *TAG="s143_wifi";
 extern const char root_html_start[] asm("_binary_root_html_start");
 extern const char root_html_end[] asm("_binary_root_html_end");
-typedef struct { bool scan; bool direct; uint32_t portal_session; wifi_credentials_t credentials; } command_t;
+typedef struct { bool scan; bool disconnect; bool direct; uint32_t portal_session; wifi_credentials_t credentials; } command_t;
 static QueueHandle_t commands;
 static EventGroupHandle_t events;
 static portMUX_TYPE snapshot_lock=portMUX_INITIALIZER_UNLOCKED;
@@ -492,7 +492,23 @@ static void network_worker(void *arg)
     for (;;) {
         command_t command;
         if (xQueueReceive(commands,&command,pdMS_TO_TICKS(100))==pdTRUE) {
-            if (command.scan) {
+            if (command.disconnect) {
+                result=esp_wifi_disconnect();
+                if (result==ESP_OK || result==ESP_ERR_WIFI_NOT_CONNECT) {
+                    xEventGroupClearBits(events,CONNECTED_BIT);
+                    memset(&credentials,0,sizeof(credentials));
+                    need_save=false;
+                    close_portal_at=0;
+                    view.connected=false;
+                    view.connecting=false;
+                    view.connection_failed=false;
+                    view.provisioning_success=false;
+                    view.ssid[0]=0;
+                    set_message(&view,"Disconnected");
+                } else {
+                    ESP_LOGW(TAG,"Disconnect failed: %s",esp_err_to_name(result));
+                }
+            } else if (command.scan) {
                 portENTER_CRITICAL(&snapshot_lock);
                 bool want_portal=portal_requested;
                 portEXIT_CRITICAL(&snapshot_lock);
@@ -759,4 +775,12 @@ int8_t wifi_manager_get_rssi(void)
         return ap.rssi;
     }
     return -127;
+}
+
+bool wifi_manager_disconnect(void)
+{
+    wifi_manager_snapshot_t view;
+    wifi_manager_get_snapshot(&view);
+    command_t command={.disconnect=true};
+    return view.ready && xQueueSend(commands,&command,0)==pdTRUE;
 }

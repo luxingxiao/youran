@@ -18,7 +18,7 @@ LV_FONT_DECLARE(lv_font_zh_cn_16);
 namespace {
 constexpr uint32_t BACKGROUND = 0xf3f6fb, INK = 0x1d2b42, MUTED = 0x78859a, ACCENT = 0x376df6;
 constexpr int CONTENT_W = 248;
-enum Action { BACK = 1, OPEN_STATUS, OPEN_WIFI, OPEN_ABOUT, SCAN, PREVIOUS, NEXT, BRIGHTNESS, VOLUME, OPEN_SETUP };
+enum Action { BACK = 1, OPEN_STATUS, OPEN_WIFI, OPEN_ABOUT, SCAN, PREVIOUS, NEXT, BRIGHTNESS, VOLUME, OPEN_SETUP, WIFI_DISCONNECT, OPEN_BLE, SCAN_BLE, ADVERTISE_BLE, DISCONNECT_BLE, BLE_ROW = 100 };
 
 lv_obj_t *label(lv_obj_t *parent, const char *text, int x, int y, int width,
                 const lv_font_t *font = &lv_font_zh_cn_16, uint32_t color = INK)
@@ -123,8 +123,8 @@ void Settings::show(Page page)
     lv_obj_clean(body_);
     lv_obj_scroll_to_y(body_, 0, LV_ANIM_OFF);
     page_ = page;
-    if (page == HOME) lv_obj_add_flag(scroll_hint_, LV_OBJ_FLAG_HIDDEN);
-    else lv_obj_remove_flag(scroll_hint_, LV_OBJ_FLAG_HIDDEN);
+    std::memset(ble_rows_, 0, sizeof(ble_rows_));
+    lv_obj_remove_flag(scroll_hint_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_style_pad_bottom(body_, round_ui::px(page == HOME ? 0 : 12), 0);
     qr_ = qr_hint_ = nullptr;
     portal_requested_ = qr_valid_ = false;
@@ -158,9 +158,9 @@ void Settings::show(Page page)
             lv_label_set_long_mode(notes_[i], LV_LABEL_LONG_DOT);
         }
         enabled(sliders_[1], BSP_CAPS_AUDIO_SPEAKER);
-        const char *titles[] = {"连接状态", "Wi-Fi 扫描", "连接 Wi-Fi", "设备信息"};
-        const Action actions[] = {OPEN_STATUS, OPEN_WIFI, OPEN_SETUP, OPEN_ABOUT};
-        for (int i = 0; i < 4; ++i) {
+        const char *titles[] = {"连接状态", "Wi-Fi 扫描", "连接 Wi-Fi", "设备信息", "蓝牙"};
+        const Action actions[] = {OPEN_STATUS, OPEN_WIFI, OPEN_SETUP, OPEN_ABOUT, OPEN_BLE};
+        for (int i = 0; i < 5; ++i) {
             auto *tile = button(body_, nullptr, (i % 2) * 128, 128 + (i / 2) * 42,
                                 120, 36, actions[i], event, this);
             auto *caption = label(tile, titles[i], 6, 0, 108, &lv_font_zh_cn_16);
@@ -169,7 +169,8 @@ void Settings::show(Page page)
         }
     } else if (page == WIFI) {
         set_text(title_, "Wi-Fi 扫描");
-        scan_button_ = button(body_, "重新扫描", 0, 0, CONTENT_W, 40, SCAN, event, this, true);
+        scan_button_ = button(body_, "重新扫描", 0, 0, 120, 40, SCAN, event, this, true);
+        wifi_disconnect_ = button(body_, "断开 Wi-Fi", 128, 0, 120, 40, WIFI_DISCONNECT, event, this);
         values_[0] = label(body_, "", 4, 51, 240, &lv_font_zh_cn_16, MUTED);
         for (int i = 0; i < 4; ++i) {
             scan_rows_[i] = box(body_, 0, 74 + i * 68, CONTENT_W, 62);
@@ -208,6 +209,13 @@ void Settings::show(Page page)
         label(card,WIFI_PROVISION_URL,12,64,224,&lv_font_montserrat_18,ACCENT);
         label(body_,"加入后打开 192.168.4.1\n输入 2.4 GHz Wi-Fi 信息。",8,324,232,&lv_font_zh_cn_16,MUTED);
         values_[1]=label(body_,"",8,360,232,&lv_font_zh_cn_16,ACCENT);
+    } else if (page == BLUETOOTH) {
+        set_text(title_, "蓝牙");
+        ble_started_ = youran_ble_start();
+        values_[0] = label(body_, "", 4, 0, 240, &lv_font_zh_cn_16);
+        ble_scan_ = button(body_, "扫描设备", 0, 54, 120, 40, SCAN_BLE, event, this);
+        ble_advertise_ = button(body_, "允许连接", 128, 54, 120, 40, ADVERTISE_BLE, event, this);
+        ble_disconnect_ = button(body_, "断开连接", 0, 102, CONTENT_W, 40, DISCONNECT_BLE, event, this);
     } else if (page == STATUS) {
         set_text(title_, "连接状态");
         values_[0] = label(body_, "Wi-Fi", 8, 4, 80, &lv_font_zh_cn_16, MUTED);
@@ -218,6 +226,8 @@ void Settings::show(Page page)
         values_[5] = label(body_, "", 90, 116, 146, &lv_font_zh_cn_16);
         values_[6] = label(body_, "电池", 8, 172, 80, &lv_font_zh_cn_16, MUTED);
         values_[7] = label(body_, "", 90, 172, 146, &lv_font_zh_cn_16);
+        wifi_disconnect_ = button(body_, "断开 Wi-Fi", 0, 228, CONTENT_W, 40, WIFI_DISCONNECT, event, this);
+        button(body_, "蓝牙", 0, 278, CONTENT_W, 40, OPEN_BLE, event, this);
     } else {
         set_text(title_, "关于");
         label(body_, "悠然\nESP32-S3 AMOLED 1.75C", 8, 4, 232, &lv_font_zh_cn_16);
@@ -271,6 +281,9 @@ void Settings::refresh()
         else if (!snapshot.scan_count) std::snprintf(text, sizeof(text), "未找到网络");
         else std::snprintf(text, sizeof(text), "%u 个网络 / 点击连接", snapshot.scan_count);
         set_text(values_[0], text);
+        wifi_manager_snapshot_t net;
+        wifi_manager_get_snapshot(&net);
+        enabled(wifi_disconnect_, net.connected || net.connecting);
         enabled(scan_button_, !snapshot.scan_busy);
         enabled(previous_, scan_page_ > 0);
         enabled(next_, scan_page_ + 1 < pages);
@@ -325,6 +338,32 @@ void Settings::refresh()
         }
         set_text(values_[1], status);
 
+    } else if (page_ == BLUETOOTH) {
+        youran_ble_view_t ble;
+        youran_ble_snapshot(&ble);
+        const char *status = ble.status[0] ? ble.status : "选择扫描或允许连接";
+        if (!ble.ready) status = ble_started_ ? "正在启动蓝牙" : "蓝牙启动失败，请返回重试";
+        if (ble.scanning) status = "正在扫描附近设备";
+        if (ble.advertising) status = "手机可连接 Youran";
+        if (ble.connecting) status = "正在连接";
+        set_text(values_[0], status);
+        enabled(ble_scan_, ble.ready && !ble.scanning && !ble.connected && !ble.connecting);
+        enabled(ble_advertise_, ble.ready && !ble.connected && !ble.connecting);
+        set_text(lv_obj_get_child(ble_advertise_, 0), ble.advertising ? "停止广播" : "允许连接");
+        enabled(ble_disconnect_, ble.connected || ble.connecting);
+        for (unsigned i = 0; i < YOURAN_BLE_PEERS; ++i) {
+            if (i >= ble.count) {
+                if (ble_rows_[i]) lv_obj_add_flag(ble_rows_[i], LV_OBJ_FLAG_HIDDEN);
+                continue;
+            }
+            if (!ble_rows_[i]) {
+                ble_rows_[i] = button(body_, "", 0, 154 + 52*i, CONTENT_W, 48,
+                                      static_cast<Action>(BLE_ROW+i), event, this);
+            }
+            lv_obj_remove_flag(ble_rows_[i], LV_OBJ_FLAG_HIDDEN);
+            set_text(lv_obj_get_child(ble_rows_[i], 0), ble.peers[i]);
+            enabled(ble_rows_[i], !ble.connected && !ble.connecting);
+        }
     } else if (page_ == STATUS) {
         /* WiFi 状态 */
         wifi_manager_snapshot_t net = {};
@@ -355,8 +394,10 @@ void Settings::refresh()
             set_text(values_[1], "未连接");
         }
 
-        /* 蓝牙状态（当前固件未启用） */
-        set_text(values_[3], "未启用");
+        enabled(wifi_disconnect_, net.connected || net.connecting);
+        youran_ble_view_t ble;
+        youran_ble_snapshot(&ble);
+        set_text(values_[3], ble.connected ? "已连接" : "未连接");
         /* 位置信息 */
         location_info_t loc;
         location_service_get(&loc);
@@ -399,7 +440,16 @@ void Settings::event(lv_event_t *e)
         return;
     }
     if (code != LV_EVENT_CLICKED) return;
+    if (action >= BLE_ROW && action < BLE_ROW + YOURAN_BLE_PEERS) {
+        youran_ble_request(BLE_CONNECT, action - BLE_ROW);
+        return;
+    }
     switch (action) {
+    case WIFI_DISCONNECT: wifi_manager_disconnect(); break;
+    case OPEN_BLE: app->show(BLUETOOTH); break;
+    case SCAN_BLE: youran_ble_request(BLE_SCAN, 0); break;
+    case ADVERTISE_BLE: youran_ble_request(BLE_ADVERTISE, 0); break;
+    case DISCONNECT_BLE: youran_ble_request(BLE_DISCONNECT, 0); break;
     case BACK: app->back(); break;
     case OPEN_STATUS: app->show(STATUS); break;
     case OPEN_WIFI: app->scan_page_ = 0; settings_service_scan(); app->show(WIFI); break;

@@ -33,6 +33,7 @@ bool wifi_manager_start_provisioning(void);
 void wifi_manager_stop_provisioning(void);
 void wifi_manager_get_snapshot(wifi_manager_snapshot_t *out);
 bool wifi_manager_is_connected(void);
+bool wifi_manager_disconnect(void);
 /* Nonblocking system-clock read in Beijing time; false until SNTP succeeds.
  * Remains valid after disconnect. Does not access the Sensor hardware RTC. */
 bool wifi_manager_get_local_time(struct tm *out);
