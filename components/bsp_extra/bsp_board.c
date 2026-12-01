@@ -105,10 +105,10 @@ esp_err_t bsp_wifi_init(void)
     }
     /* WiFi 需要 NVS 存储配置 */
     esp_err_t ret = nvs_flash_init();
-    if (ret != ESP_OK) {
-        /* 分区表变更/旧数据损坏时擦除重试 */
+    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_LOGW("bsp_extra", "NVS init failed (%s), erasing...", esp_err_to_name(ret));
-        nvs_flash_erase();
+        ret = nvs_flash_erase();
+        if (ret != ESP_OK) return ret;
         ret = nvs_flash_init();
     }
     if (ret != ESP_OK) return ret;
@@ -265,10 +265,10 @@ esp_err_t bsp_extra_i2s_write(void *pcm, size_t bytes, size_t *written, uint32_t
     if (g_audio_task != xTaskGetCurrentTaskHandle()) return ESP_ERR_INVALID_STATE;
     esp_err_t ret = open_speaker();
     if (ret != ESP_OK) return ret;
-    int sent = esp_codec_dev_write(g_speaker, pcm, (int)bytes);
-    if (sent < 0) return ESP_FAIL;
-    if (written) *written = (size_t)sent;
-    return sent == (int)bytes ? ESP_OK : ESP_FAIL;
+    int result = esp_codec_dev_write(g_speaker, pcm, (int)bytes);
+    if (result != ESP_CODEC_DEV_OK) return ESP_FAIL;
+    if (written) *written = bytes;
+    return ESP_OK;
 }
 
 esp_err_t bsp_extra_audio_drain(void)
@@ -334,6 +334,7 @@ esp_err_t bsp_audio_voice_open(uint32_t rate, bool capture)
     if (!g_voice_opened && (g_audio_owner == BSP_EXTRA_AUDIO_OWNER_RECORDER || g_audio_owner == BSP_EXTRA_AUDIO_OWNER_MUSIC || g_audio_owner == BSP_EXTRA_AUDIO_OWNER_XIAOZHI)) {
         g_audio_rate = rate;
         g_voice_capture = capture;
+        g_audio_channels = BSP_AUDIO_VOICE_CHANNELS == 2 ? I2S_SLOT_MODE_STEREO : I2S_SLOT_MODE_MONO;
         if (capture) {
             if (g_microphone == NULL) {
                 g_microphone = bsp_audio_codec_microphone_init();
@@ -390,10 +391,10 @@ esp_err_t bsp_audio_voice_write(void *pcm, size_t bytes, size_t *written, uint32
     if (!pcm || !bytes || bytes % 2) return ESP_ERR_INVALID_ARG;
     if (!g_voice_opened || g_voice_capture) return ESP_ERR_INVALID_STATE;
     if (g_audio_task != xTaskGetCurrentTaskHandle()) return ESP_ERR_INVALID_STATE;
-    int sent = esp_codec_dev_write(g_speaker, pcm, (int)bytes);
-    if (sent < 0) return ESP_FAIL;
-    if (written) *written = (size_t)sent;
-    return sent == (int)bytes ? ESP_OK : ESP_FAIL;
+    int result = esp_codec_dev_write(g_speaker, pcm, (int)bytes);
+    if (result != ESP_CODEC_DEV_OK) return ESP_FAIL;
+    if (written) *written = bytes;
+    return ESP_OK;
 }
 
 esp_err_t bsp_audio_voice_read(void *pcm, size_t bytes, size_t *read, uint32_t timeout_ms)
@@ -401,9 +402,9 @@ esp_err_t bsp_audio_voice_read(void *pcm, size_t bytes, size_t *read, uint32_t t
     if (read) *read = 0;
     if (!pcm || !bytes || bytes % 2) return ESP_ERR_INVALID_ARG;
     if (!g_voice_opened || !g_voice_capture) return ESP_ERR_INVALID_STATE;
-    int got = esp_codec_dev_read(g_microphone, pcm, (int)bytes);
-    if (got < 0) return ESP_FAIL;
-    if (read) *read = (size_t)got;
+    int result = esp_codec_dev_read(g_microphone, pcm, (int)bytes);
+    if (result != ESP_CODEC_DEV_OK) return ESP_FAIL;
+    if (read) *read = bytes;
     return ESP_OK;
 }
 

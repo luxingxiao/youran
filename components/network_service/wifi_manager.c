@@ -248,7 +248,7 @@ static esp_err_t config_post(httpd_req_t *request)
     if (!wifi_credentials_parse(body,used,&command.credentials))
         return httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"Invalid SSID or password");
     portENTER_CRITICAL(&snapshot_lock);
-    bool busy=config_pending || snapshot.connecting || scan_snapshot.running || !portal_requested;
+    bool busy=config_pending || !portal_requested;
     if (!busy) { config_pending=true; command.portal_session=portal_session; }
     portEXIT_CRITICAL(&snapshot_lock);
     if (busy) {
@@ -475,6 +475,7 @@ static void network_worker(void *arg)
     memcpy(view.ssid,credentials.ssid,sizeof(view.ssid));
     view.connecting=true;
     result=connect_sta(&credentials);
+    bool retry_config=result!=ESP_OK;
     int64_t attempt_deadline=esp_timer_get_time()+CONNECT_TIMEOUT_US;
     int64_t next_retry=esp_timer_get_time()+RETRY_US,close_portal_at=0;
     set_message(&view,result==ESP_OK?"Connecting to Wi-Fi...":"Wi-Fi retry pending...");
@@ -526,13 +527,14 @@ static void network_worker(void *arg)
                     scan_active=false;
                 }
                 credentials=command.credentials;
-                need_save=command.direct; /* 直接连接也保存凭据 */
+                need_save=true; /* Persist only after the requested STA gets an IP. */
                 credential_session=command.direct ? 0 : command.portal_session;
                 close_portal_at=0;
                 view.connected=false; view.connecting=true; view.credentials_saved=false;
                 view.provisioning_success=false;
                 memcpy(view.ssid,credentials.ssid,sizeof(view.ssid));
                 result=connect_sta(&credentials);
+                retry_config=result!=ESP_OK;
                 attempt_deadline=esp_timer_get_time()+CONNECT_TIMEOUT_US;
                 next_retry=esp_timer_get_time()+RETRY_US;
                 set_message(&view,result==ESP_OK?"Connecting to your Wi-Fi...":"Wi-Fi retry pending...");
@@ -593,7 +595,7 @@ static void network_worker(void *arg)
                     view.credentials_saved=save_credentials(&credentials);
                     save_failed=!view.credentials_saved;
                     need_save=false;
-                    view.provisioning_success=credential_session==worker_session;
+                    view.provisioning_success=view.provisioning && credential_session==worker_session && !save_failed;
                 }
                 set_message(&view,save_failed?"Connected; could not save Wi-Fi.":"Connected");
                 close_portal_at=view.provisioning&&view.provisioning_success?now+5000000:0;
@@ -610,7 +612,12 @@ static void network_worker(void *arg)
         poll_time_sync(connected && view.connected);
         if (credentials.ssid[0] && !view.connected && !scan_active && (!view.provisioning || view.connecting)) {
             if (now>=next_retry) {
-                esp_wifi_connect(); next_retry=now+RETRY_US;
+                if (retry_config) {
+                    retry_config=connect_sta(&credentials)!=ESP_OK;
+                } else {
+                    esp_wifi_connect();
+                }
+                next_retry=now+RETRY_US;
                 if (!view.connecting) { view.connecting=true; attempt_deadline=now+CONNECT_TIMEOUT_US; publish(&view); }
             }
             if (view.connecting && now>=attempt_deadline) {
@@ -705,7 +712,7 @@ bool wifi_manager_connect(const char *ssid, const char *password)
     if (!wifi_credentials_valid(&creds)) return false;
 
     portENTER_CRITICAL(&snapshot_lock);
-    bool busy = config_pending || snapshot.connecting || scan_snapshot.running || snapshot.provisioning;
+    bool busy = !snapshot.ready || config_pending || portal_requested || snapshot.provisioning;
     if (!busy) config_pending = true;
     portEXIT_CRITICAL(&snapshot_lock);
     if (busy) return false;

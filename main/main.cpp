@@ -25,6 +25,26 @@ using namespace esp_brookesia::systems::phone;
 constexpr bool EXAMPLE_SHOW_MEM_INFO = false;
 constexpr uint32_t LVGL_TASK_STACK_SIZE = 40 * 1024;
 
+// Dispatch on the LVGL task, including when an app owns the full touch surface.
+static void poll_home_button(lv_timer_t *timer)
+{
+    static uint32_t pressed_at;
+    static bool tracking, handled;
+    bool pressed = false;
+    if (bsp_button_get_pressed(BSP_BUTTON_ID_BOOT, &pressed) != ESP_OK || !pressed) {
+        tracking = handled = false;
+        return;
+    }
+    if (!tracking) {
+        tracking = true;
+        pressed_at = lv_tick_get();
+    } else if (!handled && lv_tick_elaps(pressed_at) >= 1000) {
+        handled = true;
+        auto *phone = static_cast<Phone *>(lv_timer_get_user_data(timer));
+        phone->sendNavigateEvent(systems::base::Manager::NavigateType::HOME);
+    }
+}
+
 extern "C" void app_main(void)
 {
     ESP_UTILS_LOGI("悠然 (Youran) phone demo");
@@ -110,6 +130,8 @@ extern "C" void app_main(void)
         std::vector<systems::base::Manager::RegistryAppInfo> inited_apps;
         ESP_UTILS_CHECK_FALSE_EXIT(phone->initAppFromRegistry(inited_apps), "Init app registry failed");
         ESP_UTILS_CHECK_FALSE_EXIT(phone->installAppFromRegistry(inited_apps), "Install app registry failed");
+
+        ESP_UTILS_CHECK_NULL_EXIT(lv_timer_create(poll_home_button, 50, phone), "Create home button timer failed");
 
         /* 状态栏已禁用，不再创建时钟定时器（时间显示由设置页提供） */
     }

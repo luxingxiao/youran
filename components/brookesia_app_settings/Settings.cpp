@@ -56,7 +56,9 @@ lv_obj_t *button(lv_obj_t *parent, const char *text, int x, int y, int w, int h,
     lv_obj_set_user_data(obj, reinterpret_cast<void *>(action));
     lv_obj_add_event_cb(obj, callback, LV_EVENT_CLICKED, context);
     if (text) {
-        auto *caption = label(obj, text, 0, 0, w, &lv_font_zh_cn_16, primary ? 0xffffff : INK);
+        const bool arrow = action == BACK || action == PREVIOUS || action == NEXT;
+        auto *caption = label(obj, text, 0, 0, w, arrow ? &lv_font_montserrat_20 : &lv_font_zh_cn_16,
+                              primary ? 0xffffff : INK);
         lv_obj_set_style_text_align(caption, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_center(caption);
     }
@@ -155,13 +157,13 @@ void Settings::show(Page page)
             notes_[i] = label(card, "", 14, 43, 220, &lv_font_zh_cn_16, MUTED);
             lv_label_set_long_mode(notes_[i], LV_LABEL_LONG_DOT);
         }
-        enabled(sliders_[1], bsp_get_init_status()->audio == ESP_OK);
+        enabled(sliders_[1], BSP_CAPS_AUDIO_SPEAKER);
         const char *titles[] = {"连接状态", "Wi-Fi 扫描", "连接 Wi-Fi", "设备信息"};
         const Action actions[] = {OPEN_STATUS, OPEN_WIFI, OPEN_SETUP, OPEN_ABOUT};
         for (int i = 0; i < 4; ++i) {
-            auto *tile = button(body_, nullptr, i == 3 ? 0 : i * 128, 128 + (i / 2) * 42,
-                                i == 3 ? CONTENT_W : 120, 36, actions[i], event, this);
-            auto *caption = label(tile, titles[i], 6, 0, i == 3 ? CONTENT_W - 12 : 108, &lv_font_zh_cn_16);
+            auto *tile = button(body_, nullptr, (i % 2) * 128, 128 + (i / 2) * 42,
+                                120, 36, actions[i], event, this);
+            auto *caption = label(tile, titles[i], 6, 0, 108, &lv_font_zh_cn_16);
             lv_obj_set_style_text_align(caption, LV_TEXT_ALIGN_CENTER, 0);
             lv_obj_center(caption);
         }
@@ -205,7 +207,7 @@ void Settings::show(Page page)
         label(card,"密码：" WIFI_PROVISION_PASSWORD,12,40,224,&lv_font_zh_cn_16,MUTED);
         label(card,WIFI_PROVISION_URL,12,64,224,&lv_font_montserrat_18,ACCENT);
         label(body_,"加入后打开 192.168.4.1\n输入 2.4 GHz Wi-Fi 信息。",8,324,232,&lv_font_zh_cn_16,MUTED);
-        values_[1]=label(body_,"",8,360,232,&lv_font_montserrat_16,ACCENT);
+        values_[1]=label(body_,"",8,360,232,&lv_font_zh_cn_16,ACCENT);
     } else if (page == STATUS) {
         set_text(title_, "连接状态");
         values_[0] = label(body_, "Wi-Fi", 8, 4, 80, &lv_font_zh_cn_16, MUTED);
@@ -255,7 +257,7 @@ void Settings::refresh()
             const char *note = snapshot.controls_pending ? "应用设置中..." : "";
             if (snapshot.controls_error != ESP_OK) note = "无法应用设置";
             if (snapshot.save_error != ESP_OK) note = "无法保存设置";
-            if (i == 1 && bsp_get_init_status()->audio != ESP_OK) note = "音频不可用";
+            if (i == 1 && !BSP_CAPS_AUDIO_SPEAKER) note = "音频不可用";
             set_text(notes_[i], note);
         }
     } else if (page_ == WIFI) {
@@ -267,7 +269,7 @@ void Settings::refresh()
         if (snapshot.scan_busy) std::snprintf(text, sizeof(text), "正在扫描附近网络...");
         else if (snapshot.scan_error != ESP_OK) std::snprintf(text, sizeof(text), "扫描失败：%s", esp_err_to_name(snapshot.scan_error));
         else if (!snapshot.scan_count) std::snprintf(text, sizeof(text), "未找到网络");
-        else std::snprintf(text, sizeof(text), "%u 个网络 / 仅扫描", snapshot.scan_count);
+        else std::snprintf(text, sizeof(text), "%u 个网络 / 点击连接", snapshot.scan_count);
         set_text(values_[0], text);
         enabled(scan_button_, !snapshot.scan_busy);
         enabled(previous_, scan_page_ > 0);
@@ -462,6 +464,7 @@ void Settings::showPasswordDialog(const char *ssid)
     lv_obj_align(pw_ta_, LV_ALIGN_TOP_MID, 0, 44);
     lv_textarea_set_placeholder_text(pw_ta_, "输入密码（开放网络留空）");
     lv_textarea_set_one_line(pw_ta_, true);
+    lv_textarea_set_password_mode(pw_ta_, true);
     lv_textarea_set_max_length(pw_ta_, 64);
     lv_obj_set_style_text_font(pw_ta_, &lv_font_zh_cn_16, 0);
     lv_obj_set_style_text_color(pw_ta_, lv_color_white(), 0);
@@ -479,10 +482,11 @@ void Settings::showPasswordDialog(const char *ssid)
         lv_obj_t *kb = static_cast<lv_obj_t *>(lv_event_get_user_data(e));
         lv_obj_clear_flag(kb, LV_OBJ_FLAG_HIDDEN);
     }, LV_EVENT_CLICKED, pw_kb_);
-    lv_obj_add_event_cb(pw_ta_, [](lv_event_t *e) {
-        lv_obj_t *kb = static_cast<lv_obj_t *>(lv_event_get_user_data(e));
-        lv_obj_add_flag(kb, LV_OBJ_FLAG_HIDDEN);
-    }, LV_EVENT_DEFOCUSED, pw_kb_);
+    auto dismiss_keyboard = [](lv_event_t *e) {
+        lv_obj_add_flag(static_cast<lv_obj_t *>(lv_event_get_current_target(e)), LV_OBJ_FLAG_HIDDEN);
+    };
+    lv_obj_add_event_cb(pw_kb_, dismiss_keyboard, LV_EVENT_READY, nullptr);
+    lv_obj_add_event_cb(pw_kb_, dismiss_keyboard, LV_EVENT_CANCEL, nullptr);
 
     /* 连接按钮 */
     lv_obj_t *connect_btn = lv_button_create(card);
@@ -530,11 +534,12 @@ void Settings::pw_connect_event(lv_event_t *e)
     auto *app = static_cast<Settings *>(lv_event_get_user_data(e));
     if (!app->pw_ta_) return;
     const char *password = lv_textarea_get_text(app->pw_ta_);
-    bool ok = wifi_manager_connect(app->pw_ssid_, password);
+    if (!wifi_manager_connect(app->pw_ssid_, password)) {
+        lv_label_set_text(app->pw_label_, "请检查密码或稍后重试");
+        return;
+    }
     app->hidePasswordDialog();
-    /* 回到扫描页，稍后状态会更新为连接中/已连接 */
-    app->show(WIFI);
-    (void)ok;
+    app->show(STATUS);
 }
 
 void Settings::pw_cancel_event(lv_event_t *e)
@@ -545,6 +550,7 @@ void Settings::pw_cancel_event(lv_event_t *e)
 
 bool Settings::back()
 {
+    if (pw_dialog_) { hidePasswordDialog(); return true; }
     if (page_ != HOME) { show(HOME); return true; }
     return notifyCoreClosed();
 }
@@ -564,6 +570,7 @@ bool Settings::close()
 bool Settings::deinit() { return close(); }
 bool Settings::pause()
 {
+    hidePasswordDialog();
     commit_controls();
     if (page_ == PROVISION) show(HOME);
     if (timer_) lv_timer_pause(timer_);

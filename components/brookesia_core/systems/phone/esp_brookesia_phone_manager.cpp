@@ -210,7 +210,7 @@ bool Manager::processAppCloseExtra(base::App *app)
         ESP_UTILS_CHECK_FALSE_RETURN(processDisplayScreenChange(Screen::MAIN, nullptr), false,
                                      "Process screen change failed");
         // If the recents_screen is visible, change back to the recents_screen
-        if (display.getRecentsScreen()->checkVisible()) {
+        if (display.getRecentsScreen() && display.getRecentsScreen()->checkVisible()) {
             ESP_UTILS_CHECK_FALSE_RETURN(processDisplayScreenChange(Screen::RECENTS_SCREEN, nullptr), false,
                                          "Process screen change failed");
         }

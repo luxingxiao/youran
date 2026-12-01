@@ -283,6 +283,16 @@ bool TicTacToe::run(void)
     lv_obj_set_style_text_font(title, &lv_font_zh_cn_16, 0);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 8);
 
+    auto *back_button = lv_button_create(scr);
+    lv_obj_set_size(back_button, 48, 40);
+    lv_obj_align(back_button, LV_ALIGN_TOP_MID, -105, 52);
+    auto *back_label = lv_label_create(back_button);
+    lv_label_set_text(back_label, LV_SYMBOL_LEFT);
+    lv_obj_center(back_label);
+    lv_obj_add_event_cb(back_button, [](lv_event_t *event) {
+        static_cast<TicTacToe *>(lv_event_get_user_data(event))->back();
+    }, LV_EVENT_CLICKED, this);
+
     /* 状态栏标签 */
     _status_label = lv_label_create(scr);
     lv_label_set_text(_status_label, "你的回合（X）");

@@ -25,3 +25,9 @@ idf.py set-target esp32s3 build flash monitor
 - LVGL 任务使用 40 KB 的 PSRAM 栈（`main/main.cpp` 的 `LVGL_TASK_STACK_SIZE`）。除非已在全部受支持的 ESP-IDF 版本上重新做过硬件验证，否则不要改动它和 `sdkconfig.defaults` 里的内存相关选项。
 - 更新 LVGL、显示、触摸、音频或 Brookesia 依赖前，先确认本示例在全部受支持的 ESP-IDF 版本上仍能构建。如果新的 Brookesia 版本改变了支持的 ESP-IDF 范围，请同步更新示例清单和本文档。
 - 构建通过不代表显示、触摸、PMU 和传感器初始化正常，这些仍需在开发板上检查。
+
+## 设备操作
+
+在「设置 → Wi-Fi 扫描」中点选网络并输入密码。旧网络重连期间也可以切换。若要用手机配网，请在设置中打开「连接 Wi-Fi」。
+
+应用内长按 BOOT 约一秒可回到桌面。显示测试和画板也支持短按 BOOT 退出。

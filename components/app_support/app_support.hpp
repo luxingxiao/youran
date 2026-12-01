@@ -10,6 +10,8 @@
 #include <atomic>
 #include <cstring>
 
+LV_FONT_DECLARE(lv_font_zh_cn_16);
+
 namespace app_ui {
 constexpr uint32_t BG=0xf3f6fb, INK=0x1d2b42, MUTED=0x78859a, BLUE=0x376df6;
 inline lv_obj_t *box(lv_obj_t *parent,int x,int y,int w,int h,uint32_t color=0xffffff,int radius=8) {
@@ -38,7 +40,7 @@ inline void enabled(lv_obj_t *o,bool yes) { if(yes) lv_obj_remove_state(o,LV_STA
 inline lv_obj_t *screen(const char *title,lv_event_cb_t cb,void *ctx) {
     auto *root=box(lv_screen_active(),0,0,360,360,BG,0);
     button(root,LV_SYMBOL_LEFT,76,40,36,36,0,cb,ctx);
-    auto *heading=label(root,title,118,46,166,&lv_font_montserrat_26);
+    auto *heading=label(root,title,118,46,166,&lv_font_zh_cn_16);
     lv_label_set_long_mode(heading,LV_LABEL_LONG_DOT);
     return root;
 }
