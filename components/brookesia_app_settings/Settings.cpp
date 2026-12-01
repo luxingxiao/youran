@@ -440,8 +440,9 @@ void Settings::showPasswordDialog(const char *ssid)
     /* 对话框卡片 */
     lv_obj_t *card = lv_obj_create(pw_dialog_);
     lv_obj_remove_style_all(card);
-    lv_obj_set_size(card, 300, 180);
-    lv_obj_center(card);
+    lv_obj_set_size(card, 300, 152);
+    lv_obj_align(card, LV_ALIGN_TOP_MID, 0, 62);
+    lv_obj_remove_flag(card, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_style_bg_color(card, lv_color_hex(0x1F2937), 0);
     lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(card, 16, 0);
@@ -475,6 +476,8 @@ void Settings::showPasswordDialog(const char *ssid)
 
     /* 绑定键盘：点击输入框弹出键盘 */
     pw_kb_ = lv_keyboard_create(lv_layer_top());
+    lv_obj_set_size(pw_kb_, LV_PCT(100), LV_PCT(46));
+    lv_obj_align(pw_kb_, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_keyboard_set_textarea(pw_kb_, pw_ta_);
     lv_keyboard_set_mode(pw_kb_, LV_KEYBOARD_MODE_TEXT_LOWER);
     lv_obj_add_flag(pw_kb_, LV_OBJ_FLAG_HIDDEN);
@@ -490,8 +493,8 @@ void Settings::showPasswordDialog(const char *ssid)
 
     /* 连接按钮 */
     lv_obj_t *connect_btn = lv_button_create(card);
-    lv_obj_set_size(connect_btn, 120, 40);
-    lv_obj_align(connect_btn, LV_ALIGN_BOTTOM_LEFT, 20, -16);
+    lv_obj_set_size(connect_btn, 82, 44);
+    lv_obj_align(connect_btn, LV_ALIGN_BOTTOM_LEFT, 13, -10);
     lv_obj_set_style_bg_color(connect_btn, lv_color_hex(0x2563EB), 0);
     lv_obj_set_style_radius(connect_btn, 20, 0);
     lv_obj_set_style_border_width(connect_btn, 0, 0);
@@ -502,10 +505,22 @@ void Settings::showPasswordDialog(const char *ssid)
     lv_obj_set_style_text_font(connect_lbl, &lv_font_zh_cn_16, 0);
     lv_obj_set_style_text_color(connect_lbl, lv_color_white(), 0);
 
+    lv_obj_t *hide_btn = lv_button_create(card);
+    lv_obj_set_size(hide_btn, 94, 44);
+    lv_obj_align(hide_btn, LV_ALIGN_BOTTOM_MID, 0, -10);
+    lv_obj_add_event_cb(hide_btn, [](lv_event_t *event) {
+        auto *keyboard = static_cast<lv_obj_t *>(lv_event_get_user_data(event));
+        lv_obj_add_flag(keyboard, LV_OBJ_FLAG_HIDDEN);
+    }, LV_EVENT_CLICKED, pw_kb_);
+    auto *hide_label = lv_label_create(hide_btn);
+    lv_obj_set_style_text_font(hide_label, &lv_font_zh_cn_16, 0);
+    lv_label_set_text(hide_label, "收起键盘");
+    lv_obj_center(hide_label);
+
     /* 取消按钮 */
     lv_obj_t *cancel_btn = lv_button_create(card);
-    lv_obj_set_size(cancel_btn, 120, 40);
-    lv_obj_align(cancel_btn, LV_ALIGN_BOTTOM_RIGHT, -20, -16);
+    lv_obj_set_size(cancel_btn, 82, 44);
+    lv_obj_align(cancel_btn, LV_ALIGN_BOTTOM_RIGHT, -13, -10);
     lv_obj_set_style_bg_color(cancel_btn, lv_color_hex(0x374151), 0);
     lv_obj_set_style_radius(cancel_btn, 20, 0);
     lv_obj_set_style_border_width(cancel_btn, 0, 0);
