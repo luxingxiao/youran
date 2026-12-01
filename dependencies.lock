@@ -29,6 +29,29 @@ dependencies:
       path: components/bsp_extra
       type: local
     version: 0.1.0
+  claw_endpoint:
+    dependencies:
+    - name: claw_utils
+      path: ../claw_utils
+    source:
+      path: third_party/esp-claw/components/claw_modules/claw_endpoint
+      type: local
+    version: '*'
+  claw_http:
+    dependencies:
+    - name: claw_endpoint
+      path: ../claw_endpoint
+      public: true
+    source:
+      path: third_party/esp-claw/components/claw_modules/claw_http
+      type: local
+    version: '*'
+  claw_utils:
+    dependencies: []
+    source:
+      path: third_party/esp-claw/components/claw_modules/claw_utils
+      type: local
+    version: '*'
   espressif/button:
     component_hash: 26345e8700d3c6435925f9a8f246d224f9c1b99f937c243fe400844eec514b4a
     dependencies:
@@ -445,6 +468,9 @@ dependencies:
       type: service
     version: 2.0.0
 direct_dependencies:
+- claw_endpoint
+- claw_http
+- claw_utils
 - espressif/app_support
 - espressif/battery_service
 - espressif/brookesia_app_settings
@@ -461,6 +487,6 @@ direct_dependencies:
 - idf
 - lvgl/lvgl
 - waveshare/esp32_s3_touch_amoled_1_75c
-manifest_hash: 2ac84aeeb06860ccada05b498cb982f41bb37c4dd928bc7f46de3c847ac8f5eb
+manifest_hash: d65c9654143a881203e10cbdfdca370b30aee8d17c7689925c9cd1e60d319fd4
 target: esp32s3
 version: 3.0.0

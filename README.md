@@ -18,7 +18,7 @@ idf.py set-target esp32s3 build flash monitor
 
 ## Expected Result
 
-The display shows a home screen with a status bar clock and app icons; touch navigates between screens and opens apps.
+The device opens Xiaodou by default. Initialize the pinned ESP-Claw source with `git submodule update --init third_party/esp-claw` before building. See the [WorkBuddy model probe](docs/xiaodou-workbuddy.md) for the USB test.
 
 ## Troubleshooting
 

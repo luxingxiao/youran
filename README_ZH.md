@@ -18,7 +18,7 @@ idf.py set-target esp32s3 build flash monitor
 
 ## 预期现象
 
-屏幕显示带状态栏时钟和应用图标的主屏，可通过触摸切换界面、打开内置应用。
+设备默认打开小豆，可返回桌面使用其他应用。构建前运行 `git submodule update --init third_party/esp-claw`。订阅模型验证步骤见[小豆的 ESP-Claw 订阅模型验证](docs/xiaodou-workbuddy.md)。
 
 ## 常见问题
 

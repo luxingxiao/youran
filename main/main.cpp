@@ -133,6 +133,15 @@ extern "C" void app_main(void)
 
         ESP_UTILS_CHECK_NULL_EXIT(lv_timer_create(poll_home_button, 50, phone), "Create home button timer failed");
 
+        for (const auto &[name, app] : inited_apps) {
+            if (name == "小豆") {
+                using Context = systems::base::Context;
+                Context::AppEventData start{app->getId(), Context::AppEventType::START, nullptr};
+                if (!phone->sendAppEvent(&start)) ESP_LOGE("Main", "Cannot launch Xiaodou");
+                break;
+            }
+        }
+
         /* 状态栏已禁用，不再创建时钟定时器（时间显示由设置页提供） */
     }
 
