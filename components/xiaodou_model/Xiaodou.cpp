@@ -1,4 +1,5 @@
 #include "esp_brookesia.hpp"
+#include "esp_log.h"
 #include "app_support.hpp"
 #include "binding.hpp"
 #include "cJSON.h"
@@ -142,6 +143,7 @@ class XiaodouModel final : public systems::phone::App {
         return ok;
     }
     bool run() override {
+        ESP_LOGI("xiaodou", "Voice screen opened");
         root_ = app_ui::box(lv_screen_active(), 0, 0, 360, 360, 0x10272a);
         home_ = app_ui::box(root_, 0, 0, 360, 360, 0x10272a);
         // Fixed-size rings and bars keep the touch target steady throughout a press.
@@ -250,6 +252,7 @@ class XiaodouModel final : public systems::phone::App {
             app_ui::text(status_, "回复界面加载失败");
     }
     bool back() override {
+        ESP_LOGI("xiaodou", "Back navigation, reply visible=%d", reply_ && !lv_obj_has_flag(reply_, LV_OBJ_FLAG_HIDDEN));
         if (reply_ && !lv_obj_has_flag(reply_, LV_OBJ_FLAG_HIDDEN)) {
             speak_next_ = false;
             xd_cancel_voice();
@@ -261,6 +264,7 @@ class XiaodouModel final : public systems::phone::App {
         return notifyCoreClosed();
     }
     bool close() override {
+        ESP_LOGI("xiaodou", "Voice screen closed");
         xd_cancel_voice();
         recording_ = false;
         speak_next_ = false;
@@ -277,6 +281,7 @@ class XiaodouModel final : public systems::phone::App {
         return true;
     }
     bool pause() override {
+        ESP_LOGI("xiaodou", "Voice screen paused");
         xd_cancel_voice();
         recording_ = false;
         speak_next_ = false;
