@@ -5,12 +5,10 @@
 #include "encoder/impl/esp_opus_enc.h"
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
-#include "esp_partition.h"
+#include "decoder/impl/esp_opus_dec.h"
+#include "esp_timer.h"
 #include "esp_websocket_client.h"
 #include "freertos/idf_additions.h"
-extern "C" {
-#include "esp_tts_voice_xiaole.h"
-}
 #include <algorithm>
 #include <atomic>
 #include <memory>
@@ -23,12 +21,57 @@ constexpr int frame = 960;
 constexpr auto owner = BSP_EXTRA_AUDIO_OWNER_XIAOZHI;
 std::atomic<bool> held, cancelled, busy;
 std::mutex result_lock;
-std::string result;
-bool recognized;
+XiaozhiTurn completed_turn;
+std::string voice_error;
+
+void reportError(const char *message) {
+    std::lock_guard<std::mutex> guard(result_lock);
+    if (!cancelled)
+        voice_error = message;
+}
+
+// A single producer appends length-prefixed Opus packets in PSRAM. Playback reads only
+// published bytes. Keeping the compressed turn also allows replay with the original voice.
+struct AudioReply {
+    static constexpr size_t capacity = 512 * 1024;
+    std::unique_ptr<uint8_t, decltype(&free)> data{
+        static_cast<uint8_t *>(heap_caps_malloc(capacity, MALLOC_CAP_SPIRAM)), free};
+    std::atomic<size_t> size{};
+    int sample_rate = 24000;
+    int frame_ms = 60;
+
+    bool append(const std::string &packet) {
+        size_t pos = size.load();
+        uint16_t len = packet.size();
+        if (!data || pos + sizeof(len) + len > capacity)
+            return false;
+        memcpy(data.get() + pos, &len, sizeof(len));
+        memcpy(data.get() + pos + sizeof(len), packet.data(), len);
+        size.store(pos + sizeof(len) + len);
+        return true;
+    }
+};
+std::shared_ptr<AudioReply> last_reply;
+
+// Xiaozhi also uses sentence_start for tool progress (e.g. "% get_weather...").
+bool isToolStatus(const std::string &text) {
+    constexpr char identifier[] = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-";
+    return text.size() > 5 && text.compare(0, 2, "% ") == 0 &&
+           text.compare(text.size() - 3, 3, "...") == 0 &&
+           text.find_first_not_of(identifier, 2) == std::string::npos;
+}
 
 struct Session {
     std::atomic<bool> connected{}, hello{}, ended{}, got_text{};
-    std::string fragment, session_id, text;
+    std::string fragment, session_id;
+    std::atomic<bool> stopped{}, overflow{};
+    unsigned message_type = 0;
+    size_t frame_offset = 0;
+    XiaozhiTurn turn;
+    size_t text_bytes = 0;
+    bool paired = false, incomplete_text = false;
+    AudioReply &audio;
+    explicit Session(AudioReply &reply) : audio(reply) {}
     static void event(void *arg, esp_event_base_t, int32_t id, void *payload) {
         auto &s = *static_cast<Session *>(arg);
         if (id == WEBSOCKET_EVENT_CONNECTED)
@@ -38,15 +81,36 @@ struct Session {
         if (id != WEBSOCKET_EVENT_DATA)
             return;
         auto &p = *static_cast<esp_websocket_event_data_t *>(payload);
-        if (p.op_code != 1 || p.payload_len > 8192 || p.data_len <= 0)
+        if (p.op_code > 2)
             return;
-        if (!p.payload_offset)
-            s.fragment.clear();
-        if (p.payload_offset != static_cast<int>(s.fragment.size()))
+        if (p.payload_offset == 0) {
+            if (p.op_code != 0) {
+                s.fragment.clear();
+                s.message_type = p.op_code;
+            }
+            s.frame_offset = s.fragment.size();
+        }
+        if (!s.message_type || p.payload_offset < 0 || p.data_len < 0 ||
+            s.frame_offset + p.payload_offset != s.fragment.size() ||
+            s.fragment.size() + p.data_len > 8192) {
+            if (s.message_type == 1)
+                s.incomplete_text = true;
+            s.message_type = 0;
             return;
-        s.fragment.append(p.data_ptr, p.data_len);
-        if (s.fragment.size() != static_cast<size_t>(p.payload_len))
+        }
+        if (p.data_len)
+            s.fragment.append(p.data_ptr, p.data_len);
+        if (!p.fin || p.payload_offset + p.data_len != p.payload_len)
             return;
+        unsigned type_code = s.message_type;
+        s.message_type = 0;
+        if (type_code == 2) {
+            if (s.fragment.empty())
+                return;
+            if (!s.audio.append(s.fragment))
+                s.overflow = true;
+            return;
+        }
         auto *json = cJSON_Parse(s.fragment.c_str());
         auto field = [json](const char *key) {
             const char *v = cJSON_GetStringValue(cJSON_GetObjectItem(json, key));
@@ -55,12 +119,52 @@ struct Session {
         auto type = field("type");
         if (type == "hello" && !s.hello) {
             s.session_id = field("session_id");
+            auto *params = cJSON_GetObjectItem(json, "audio_params");
+            auto *hz = cJSON_GetObjectItem(params, "sample_rate");
+            auto *ms = cJSON_GetObjectItem(params, "frame_duration");
+            if (cJSON_IsNumber(hz))
+                s.audio.sample_rate = hz->valueint;
+            if (cJSON_IsNumber(ms))
+                s.audio.frame_ms = ms->valueint;
             s.hello = !s.session_id.empty();
         } else if (type == "stt" && !s.got_text) {
-            s.text = field("text");
-            s.got_text = !s.text.empty();
+            auto text = field("text");
+            if (!text.empty()) {
+                s.turn.question = std::move(text);
+                s.got_text = true;
+                printf("XD_VOICE stt=1\n");
+            }
+        } else if (type == "tts") {
+            auto state = field("state");
+            if (state == "sentence_start") {
+                auto sentence = field("text");
+                if (isToolStatus(sentence))
+                    sentence.clear();
+                s.text_bytes += sentence.size();
+                if (s.text_bytes > 6000) {
+                    s.incomplete_text = true;
+                } else if (!sentence.empty()) {
+                    if (s.turn.sentences.size() >= 64)
+                        s.turn.sentences.back() += sentence;
+                    else
+                        s.turn.sentences.push_back(std::move(sentence));
+                }
+            } else if (state == "stop") {
+                s.stopped = true;
+            }
+        } else if (type == "goodbye") {
+            s.ended = true;
         }
         cJSON_Delete(json);
+        if (!s.paired && s.stopped && s.got_text && !s.incomplete_text && !s.turn.sentences.empty()) {
+            std::lock_guard<std::mutex> guard(result_lock);
+            if (!cancelled) {
+                printf("XD_VOICE paired sentences=%u bytes=%u\n", unsigned(s.turn.sentences.size()),
+                       unsigned(s.text_bytes));
+                completed_turn = std::move(s.turn);
+                s.paired = true;
+            }
+        }
     }
     bool wait(std::atomic<bool> &flag, int ms) {
         for (int n = 0; !flag && !ended && !cancelled && n < ms; n += 20)
@@ -115,11 +219,89 @@ bool upload(esp_websocket_client_handle_t ws, const int16_t *pcm, int samples) {
     return ok && !cancelled;
 }
 
-std::string transcribe(const int16_t *pcm, int samples) {
+// With a live session consume packets as they arrive. With a completed reply the
+// same decoder and speaker path can replay it without another network request.
+bool play(AudioReply &audio, Session *live) {
+    esp_opus_dec_cfg_t cfg = ESP_OPUS_DEC_CONFIG_DEFAULT();
+    constexpr int durations[] = {5, 10, 20, 40, 60, 80, 100, 120};
+    auto duration = std::find(std::begin(durations), std::end(durations), audio.frame_ms);
+    if (duration == std::end(durations) ||
+        (audio.sample_rate != 8000 && audio.sample_rate != 12000 && audio.sample_rate != 16000 &&
+         audio.sample_rate != 24000 && audio.sample_rate != 48000))
+        return false;
+    cfg.channel = 1;
+    cfg.sample_rate = audio.sample_rate;
+    cfg.frame_duration = static_cast<esp_opus_dec_frame_duration_t>(ESP_OPUS_DEC_FRAME_DURATION_5_MS +
+                                                                    (duration - durations));
+    void *decoder = nullptr;
+    if (esp_opus_dec_open(&cfg, sizeof(cfg), &decoder) != ESP_AUDIO_ERR_OK)
+        return false;
+    std::vector<int16_t> mono(audio.sample_rate * audio.frame_ms / 1000);
+    int16_t stereo[512];
+    bool owned = bsp_extra_audio_session_acquire(owner) == ESP_OK;
+    bool opened = owned && bsp_audio_voice_open(audio.sample_rate, false) == ESP_OK;
+    bool ok = opened && bsp_audio_voice_mute(false) == ESP_OK;
+    size_t pos = 0, written = 0;
+    int64_t last_packet = esp_timer_get_time();
+    while (ok && !cancelled) {
+        // Read completion before the byte count so the last packet is always drained.
+        bool done = !live || live->stopped || live->ended;
+        if (live && live->overflow) {
+            ok = false;
+            break;
+        }
+        if (pos == audio.size.load()) {
+            if (done || esp_timer_get_time() - last_packet > 45000000)
+                break;
+            vTaskDelay(pdMS_TO_TICKS(20));
+            continue;
+        }
+        uint16_t len;
+        memcpy(&len, audio.data.get() + pos, sizeof(len));
+        pos += sizeof(len);
+        esp_audio_dec_in_raw_t in{};
+        in.buffer = audio.data.get() + pos;
+        in.len = len;
+        pos += len;
+        esp_audio_dec_out_frame_t out{};
+        out.buffer = reinterpret_cast<uint8_t *>(mono.data());
+        out.len = mono.size() * sizeof(int16_t);
+        esp_audio_dec_info_t info{};
+        ok = esp_opus_dec_decode(decoder, &in, &out, &info) == ESP_AUDIO_ERR_OK && out.decoded_size &&
+             out.decoded_size <= out.len && out.decoded_size % 2 == 0;
+        for (size_t offset = 0; ok && !cancelled && offset < out.decoded_size / 2;) {
+            size_t count = std::min<size_t>(256, out.decoded_size / 2 - offset);
+            for (size_t n = 0; n < count; ++n)
+                stereo[2 * n] = stereo[2 * n + 1] = mono[offset + n];
+            size_t bytes = 0;
+            ok = bsp_audio_voice_write(stereo, count * 4, &bytes, 100) == ESP_OK && bytes == count * 4;
+            offset += count;
+            written += bytes;
+        }
+        if (written && pos == sizeof(len) + len)
+            printf("XD_VOICE cloud_audio_started rate=%d\n", audio.sample_rate);
+        last_packet = esp_timer_get_time();
+    }
+    if (opened) {
+        if (written && !cancelled)
+            vTaskDelay(pdMS_TO_TICKS(110));
+        bsp_audio_voice_close();
+    }
+    if (owned)
+        bsp_extra_audio_session_release(owner);
+    esp_opus_dec_close(decoder);
+    ok = ok && written && !cancelled && (!live || live->stopped);
+    printf("XD_VOICE cloud_tts=%d pcm_bytes=%u replay=%d\n", ok, unsigned(written), !live);
+    return ok;
+}
+
+void converse(const int16_t *pcm, int samples) {
     using Client = esp_brookesia::apps::XiaozhiActivationClient;
     Client::Info info;
-    if (!xd_connection(info) || info.websocket_url.rfind("wss://", 0) != 0 || cancelled)
-        return {};
+    if (!xd_connection(info) || info.websocket_url.rfind("wss://", 0) != 0 || cancelled) {
+        reportError("请先联网并绑定设备");
+        return;
+    }
     // Protocol v1 carries raw Opus frames. The device explicitly negotiates this version.
     std::string headers = "Protocol-Version: 1\r\nDevice-Id: " + info.device_id +
                           "\r\nClient-Id: " + info.client_id + "\r\n";
@@ -137,25 +319,41 @@ std::string transcribe(const int16_t *pcm, int samples) {
     cfg.network_timeout_ms = 10000;
     cfg.task_stack = 6144;
     cfg.buffer_size = 2048;
-    auto ws = esp_websocket_client_init(&cfg);
-    if (!ws)
-        return {};
-    Session s;
+    auto audio = std::make_shared<AudioReply>();
+    auto ws = audio->data ? esp_websocket_client_init(&cfg) : nullptr;
+    if (!ws) {
+        reportError("无法建立语音连接");
+        return;
+    }
+    Session s(*audio);
     esp_websocket_register_events(ws, WEBSOCKET_EVENT_ANY, Session::event, &s);
     bool started = esp_websocket_client_start(ws) == ESP_OK;
     const char *hello =
         R"({"type":"hello","version":1,"transport":"websocket","audio_params":{"format":"opus","sample_rate":16000,"channels":1,"frame_duration":60}})";
     bool ok = started && s.wait(s.connected, 12000) && sendText(ws, hello) && s.wait(s.hello, 8000) &&
               listen(ws, s.session_id, "start") && upload(ws, pcm, samples) &&
-              listen(ws, s.session_id, "stop") && s.wait(s.got_text, 15000);
+              listen(ws, s.session_id, "stop");
+    bool played = ok && play(*audio, &s);
+    if (ok && !played && !s.stopped)
+        s.wait(s.stopped, 15000);
+    if (ok && !s.got_text)
+        s.wait(s.got_text, 15000);
     if (started)
         esp_websocket_client_stop(ws);
     esp_websocket_client_destroy(ws);
-    printf("XD_VOICE websocket=%d hello=%d stt=%d\n", int(s.connected.load()), int(s.hello.load()),
-           int(ok));
+    if (played) {
+        std::lock_guard<std::mutex> guard(result_lock);
+        if (!cancelled)
+            last_reply = std::move(audio);
+    }
+    if (!s.got_text)
+        reportError("没有收到转写，请重试");
+    else if (!s.paired)
+        reportError("未收到完整答复文本");
+    else if (!played)
+        reportError("小智语音回复未完成");
     if (!s.connected && !cancelled)
         xd_refresh_connection();
-    return ok ? s.text : "";
 }
 
 // A quiet microphone can leave most of the Opus input range unused. Use one
@@ -198,104 +396,41 @@ void recordTask(void *) {
             bsp_audio_voice_close();
         if (owned)
             bsp_extra_audio_session_release(owner);
-        std::string text;
         if (valid && !cancelled && count >= rate / 5) {
             normalizeRecording(pcm.get(), count);
-            text = transcribe(pcm.get(), count);
-        }
-        std::lock_guard<std::mutex> guard(result_lock);
-        if (!cancelled) {
-            recognized = !text.empty();
-            result =
-                recognized ? text : (count < rate / 5 ? "请按住按钮说完再松开" : "没有收到转写，请重试");
+            converse(pcm.get(), count);
+        } else {
+            reportError(valid ? "请按住按钮说完再松开" : "麦克风未就绪");
         }
     }
     busy = false;
     vTaskDeleteWithCaps(nullptr);
 }
 
-// Xiaole has a short pause, but its dictionary lacks the parser's long-pause
-// syllable. Normalize separators before calling the ESP-SR binary parser.
-std::string pronunciation(const std::string &input) {
-    std::string output;
-    bool separator = false;
-    for (size_t i = 0; i < input.size();) {
-        unsigned char lead = input[i];
-        size_t n = lead < 128 ? 1 : lead < 224 ? 2 : lead < 240 ? 3 : 4;
-        if (i + n > input.size())
-            break;
-        unsigned cp = n == 1 ? lead : lead & (0x7f >> n);
-        for (size_t j = 1; j < n; ++j)
-            cp = (cp << 6) | (input[i + j] & 63);
-        if ((cp >= 0x4e00 && cp <= 0x9fa5) || (cp >= '0' && cp <= '9')) {
-            if (separator && !output.empty())
-                output += "，";
-            output.append(input, i, n);
-            separator = false;
-        } else {
-            separator = true;
-        }
-        i += n;
-    }
-    return output;
-}
-
-void speakTask(void *arg) {
+void replayTask(void *) {
     {
-        std::unique_ptr<std::string> text(static_cast<std::string *>(arg));
-        auto *part = esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "tts");
-        const void *data = nullptr;
-        esp_partition_mmap_handle_t mapping{};
-        bool mapped = part && esp_partition_mmap(part, 0, part->size, ESP_PARTITION_MMAP_DATA, &data,
-                                                 &mapping) == ESP_OK;
-        auto *voice =
-            mapped ? esp_tts_voice_set_init(&esp_tts_voice_xiaole, const_cast<void *>(data)) : nullptr;
-        auto *tts = voice ? esp_tts_create(voice) : nullptr;
-        bool owned = tts && !cancelled && bsp_extra_audio_session_acquire(owner) == ESP_OK;
-        bool opened = owned && bsp_audio_voice_open(voice->sample_rate, false) == ESP_OK;
-        const auto spoken = pronunciation(*text);
-        bool ok = opened && !spoken.empty() && bsp_audio_voice_mute(false) == ESP_OK &&
-                  esp_tts_parse_chinese(tts, spoken.c_str());
-        size_t played = 0;
-        int len = 0;
-        while (ok && !cancelled) {
-            short *mono = esp_tts_stream_play(tts, &len, 3);
-            if (!mono || len <= 0)
-                break;
-            for (int p = 0; p < len && ok && !cancelled;) {
-                int16_t stereo[256];
-                int n = std::min(len - p, 128);
-                for (int i = 0; i < n; ++i)
-                    stereo[2 * i] = stereo[2 * i + 1] = mono[p + i];
-                size_t bytes = 0;
-                ok = bsp_audio_voice_write(stereo, 4 * n, &bytes, 100) == ESP_OK && bytes &&
-                     bytes % 4 == 0;
-                p += bytes / 4;
-                played += bytes;
-            }
+        std::shared_ptr<AudioReply> reply;
+        {
+            std::lock_guard<std::mutex> guard(result_lock);
+            reply = last_reply;
         }
-        if (opened) {
-            vTaskDelay(pdMS_TO_TICKS(110));
-            bsp_audio_voice_close();
-        }
-        if (owned)
-            bsp_extra_audio_session_release(owner);
-        if (tts)
-            esp_tts_destroy(tts);
-        if (voice)
-            esp_tts_voice_set_free(voice);
-        if (mapped)
-            esp_partition_munmap(mapping);
-        printf("XD_VOICE tts=%d pcm_bytes=%u\n", int(ok && !cancelled && played > 0), unsigned(played));
+        if (reply)
+            play(*reply, nullptr);
     }
     busy = false;
-    vTaskDelete(nullptr);
+    vTaskDeleteWithCaps(nullptr);
 }
 } // namespace
 
 bool xd_record() {
     if (busy.exchange(true))
         return false;
+    {
+        std::lock_guard<std::mutex> guard(result_lock);
+        completed_turn = {};
+        voice_error.clear();
+        last_reply.reset();
+    }
     held = true;
     cancelled = false;
     if (xTaskCreateWithCaps(recordTask, "xd_record", 40 * 1024, nullptr, 4, nullptr,
@@ -310,24 +445,27 @@ void xd_cancel_voice() {
     cancelled = true;
     held = false;
     std::lock_guard<std::mutex> guard(result_lock);
-    result.clear();
+    completed_turn = {};
+    voice_error.clear();
+    last_reply.reset();
 }
-bool xd_take_voice(std::string &text, bool &ok) {
+bool xd_take_voice(XiaozhiTurn &turn, std::string &error) {
     std::lock_guard<std::mutex> guard(result_lock);
-    if (result.empty())
+    if (completed_turn.question.empty() && voice_error.empty())
         return false;
-    text.swap(result);
-    result.clear();
-    ok = recognized;
+    turn = std::move(completed_turn);
+    completed_turn = {};
+    error.swap(voice_error);
+    voice_error.clear();
     return true;
 }
-bool xd_speak(const std::string &text) {
+bool xd_replay() {
     if (busy.exchange(true))
         return false;
     cancelled = false;
-    auto *copy = new (std::nothrow) std::string(text);
-    if (!copy || xTaskCreate(speakTask, "xd_speak", 8192, copy, 3, nullptr) != pdPASS) {
-        delete copy;
+    std::lock_guard<std::mutex> guard(result_lock);
+    if (!last_reply || xTaskCreateWithCaps(replayTask, "xd_replay", 40 * 1024, nullptr, 4, nullptr,
+                                           MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
         busy = false;
         return false;
     }

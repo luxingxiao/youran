@@ -44,39 +44,65 @@ class XiaodouModel final : public systems::phone::App {
     lv_timer_t *timer_ = nullptr;
     lvp_a2ui *session_ = nullptr;
     lvp_ui *view_ = nullptr;
-    std::string question_, answer_;
+    XiaozhiTurn current_, queued_;
     std::deque<std::string> history_;
     std::vector<std::string> paragraphs_;
 
-    void readReply(const char *response) {
-        paragraphs_.clear();
-        answer_ = response;
-        const char *start = response;
-        if (strncmp(start, "```", 3) == 0) {
-            const char *newline = strchr(start, '\n');
-            if (newline) start = newline + 1;
+    std::string layoutPrompt() const {
+        auto *data = cJSON_CreateObject();
+        cJSON_AddStringToObject(data, "question", current_.question.c_str());
+        auto *sentences = cJSON_AddArrayToObject(data, "spoken_sentences");
+        for (const auto &sentence : current_.sentences)
+            cJSON_AddItemToArray(sentences, cJSON_CreateString(sentence.c_str()));
+        auto *history = cJSON_AddArrayToObject(data, "recent_turns");
+        for (const auto &entry : history_)
+            cJSON_AddItemToArray(history, cJSON_CreateString(entry.c_str()));
+        char *payload = cJSON_PrintUnformatted(data);
+        std::string prompt;
+        if (payload) {
+            prompt = "为本轮已经播报的小智答复选择适合小屏的分段。只返回 JSON 对象，"
+                     "字段 layout 取 paragraphs 或 list，starts 是每段起始句子序号数组，"
+                     "从 1 开始，最多 6 段。question 是用户原话，spoken_sentences 是本轮答复。\n";
+            prompt += payload;
         }
-        auto *json = cJSON_Parse(start);
-        auto *spoken = cJSON_GetObjectItemCaseSensitive(json, "answer");
-        if (cJSON_IsString(spoken) && spoken->valuestring[0]) {
-            answer_ = spoken->valuestring;
-            auto *title = cJSON_GetObjectItemCaseSensitive(json, "title");
-            if (cJSON_IsString(title) && title->valuestring[0])
-                paragraphs_.emplace_back(title->valuestring);
-            auto *items = cJSON_GetObjectItemCaseSensitive(json, "items");
-            if (cJSON_IsArray(items)) {
-                for (int i = 0; i < std::min(4, cJSON_GetArraySize(items)); ++i) {
-                    auto *item = cJSON_GetArrayItem(items, i);
-                    if (cJSON_IsString(item) && item->valuestring[0])
-                        paragraphs_.emplace_back(std::string("• ") + item->valuestring);
-                }
-            }
+        cJSON_free(payload);
+        cJSON_Delete(data);
+        return prompt;
+    }
+    void displayTurn(const char *layout) {
+        auto *json = layout ? cJSON_Parse(layout) : nullptr;
+        const char *kind = cJSON_GetStringValue(cJSON_GetObjectItem(json, "layout"));
+        bool list = kind && strcmp(kind, "list") == 0;
+        auto *starts = cJSON_GetObjectItem(json, "starts");
+        // The model controls only paragraph boundaries and bullets. Every sentence
+        // displayed comes from the spoken reply and stays in its original order.
+        std::vector<bool> breaks(current_.sentences.size(), false);
+        for (int i = 0; i < std::min(6, cJSON_GetArraySize(starts)); ++i) {
+            auto *index = cJSON_GetArrayItem(starts, i);
+            if (cJSON_IsNumber(index) && index->valuedouble == index->valueint &&
+                index->valueint > 0 && size_t(index->valueint) <= breaks.size())
+                breaks[index->valueint - 1] = true;
         }
         cJSON_Delete(json);
-        if (paragraphs_.size() < 2)
-            paragraphs_.push_back(answer_);
+        paragraphs_.clear();
+        paragraphs_.push_back(current_.question);
+        std::string spoken;
+        for (size_t i = 0; i < current_.sentences.size(); ++i) {
+            if (!i || breaks[i])
+                paragraphs_.emplace_back(list ? "• " : "");
+            paragraphs_.back() += current_.sentences[i];
+            spoken += current_.sentences[i];
+        }
+        history_.push_back(current_.question + "\n" + spoken);
+        while (history_.size() > 3)
+            history_.pop_front();
+        if (showReply()) {
+            lv_obj_remove_flag(reply_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(home_, LV_OBJ_FLAG_HIDDEN);
+        } else
+            app_ui::text(status_, "回复界面加载失败");
     }
-    bool recording_ = false, awaiting_ = false, discard_ = false, speak_next_ = false;
+    bool recording_ = false, awaiting_ = false, discard_ = false;
     bool init() override {
         xd_start_binding();
         return true;
@@ -100,9 +126,8 @@ class XiaodouModel final : public systems::phone::App {
         }
         return 1;
     }
-    static int replay(void *user, const char *, const char *) {
-        auto *app = static_cast<XiaodouModel *>(user);
-        return xd_speak(app->answer_);
+    static int replay(void *, const char *, const char *) {
+        return xd_replay();
     }
     bool showReply() {
         if (session_)
@@ -181,13 +206,17 @@ class XiaodouModel final : public systems::phone::App {
     static void voiceEvent(lv_event_t *e) {
         auto *app = static_cast<XiaodouModel *>(lv_event_get_user_data(e));
         auto code = lv_event_get_code(e);
-        if (code == LV_EVENT_PRESSED && !app->awaiting_) {
+        if (code == LV_EVENT_PRESSED) {
             XiaozhiActivationClient::Info info;
             if (!xd_connection(info)) {
                 app_ui::text(app->status_, "请先联网并绑定设备");
                 return;
             }
             app->recording_ = xd_record();
+            if (app->recording_) {
+                app->discard_ = app->awaiting_;
+                app->queued_ = {};
+            }
             app_ui::text(app->status_, app->recording_ ? "正在听，松开发送" : "请等待本轮结束");
         } else if (app->recording_ && code != LV_EVENT_PRESSED) {
             app->recording_ = false;
@@ -196,7 +225,7 @@ class XiaodouModel final : public systems::phone::App {
                 app_ui::text(app->status_, "已取消");
             } else {
                 xd_release();
-                app_ui::text(app->status_, "正在转写…");
+                app_ui::text(app->status_, "等待小智回复…");
             }
         }
     }
@@ -204,58 +233,37 @@ class XiaodouModel final : public systems::phone::App {
         char binding[96];
         xd_binding_status(binding, sizeof(binding));
         app_ui::text(binding_, strcmp(binding, "小智设备已绑定") == 0 ? "" : binding);
-        if (speak_next_) {
-            speak_next_ = false;
-            if (!xd_speak(answer_))
-                app_ui::text(status_, "请点击再听一次");
-        }
-        std::string text;
-        bool ok = false;
-        if (xd_take_voice(text, ok)) {
-            app_ui::text(status_, ok ? "正在思考…" : text.c_str());
-            if (ok) {
-                std::string prompt = "只输出 JSON 对象，字段 title 为与问题相关的短标题，answer "
-                                     "为可直接朗读的简短中文回答，items "
-                                     "为数组。若适合列举，写最多四条涵盖回答要点的短句，否则用空数组。禁"
-                                     "止 Markdown 代码块。\n";
-                for (const auto &turn : history_)
-                    prompt += turn;
-                prompt += "当前问题：" + text;
-                if (xd_submit_text(prompt.c_str()) == ESP_OK) {
-                    awaiting_ = true;
-                    question_ = text;
-                } else
-                    app_ui::text(status_, "模型未就绪，请重试");
+        XiaozhiTurn turn;
+        std::string error;
+        if (xd_take_voice(turn, error)) {
+            if (!error.empty())
+                app_ui::text(status_, error.c_str());
+            if (!turn.question.empty()) {
+                queued_ = std::move(turn);
+                app_ui::text(status_, "正在排版…");
             }
+        }
+        if (!awaiting_ && !queued_.question.empty()) {
+            current_ = std::move(queued_);
+            queued_ = {};
+            std::string prompt = layoutPrompt();
+            awaiting_ = xd_submit_text(prompt.c_str()) == ESP_OK;
+            if (!awaiting_)
+                displayTurn(nullptr);
         }
         const char *response = xd_poll();
         if (!response)
             return;
-        awaiting_ = false;
-        if (discard_) {
-            discard_ = false;
-            return;
-        }
-        if (!xd_is_reply()) {
+        if (awaiting_ && !discard_)
+            displayTurn(xd_is_reply() ? response : nullptr);
+        else if (!awaiting_)
             app_ui::text(status_, response);
-            return;
-        }
-        readReply(response);
-        history_.push_back("用户：" + question_ + "\n小豆：" + answer_ + "\n");
-        while (history_.size() > 3)
-            history_.pop_front();
-        speak_next_ = showReply();
-        if (speak_next_) {
-            lv_obj_remove_flag(reply_, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_add_flag(home_, LV_OBJ_FLAG_HIDDEN);
-        } else
-            app_ui::text(status_, "回复界面加载失败");
+        awaiting_ = false;
+        discard_ = false;
     }
     bool back() override {
         ESP_LOGI("xiaodou", "Back navigation, reply visible=%d", reply_ && !lv_obj_has_flag(reply_, LV_OBJ_FLAG_HIDDEN));
         if (reply_ && !lv_obj_has_flag(reply_, LV_OBJ_FLAG_HIDDEN)) {
-            speak_next_ = false;
-            xd_cancel_voice();
             lv_obj_add_flag(reply_, LV_OBJ_FLAG_HIDDEN);
             lv_obj_remove_flag(home_, LV_OBJ_FLAG_HIDDEN);
             app_ui::text(status_, "按住说话");
@@ -267,7 +275,7 @@ class XiaodouModel final : public systems::phone::App {
         ESP_LOGI("xiaodou", "Voice screen closed");
         xd_cancel_voice();
         recording_ = false;
-        speak_next_ = false;
+        queued_ = {};
         discard_ = awaiting_;
         if (timer_)
             lv_timer_delete(timer_);
@@ -284,7 +292,7 @@ class XiaodouModel final : public systems::phone::App {
         ESP_LOGI("xiaodou", "Voice screen paused");
         xd_cancel_voice();
         recording_ = false;
-        speak_next_ = false;
+        queued_ = {};
         if (timer_)
             lv_timer_pause(timer_);
         discard_ = awaiting_;
