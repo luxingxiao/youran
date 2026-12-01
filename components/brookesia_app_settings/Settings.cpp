@@ -348,6 +348,9 @@ void Settings::refresh()
         } else if (net.connecting) {
             std::snprintf(text, sizeof(text), "正在连接 %s...", net.ssid);
             set_text(values_[1], text);
+        } else if (net.connection_failed) {
+            std::snprintf(text, sizeof(text), "连接失败 (%u)，请重新选择网络", net.disconnect_reason);
+            set_text(values_[1], text);
         } else {
             set_text(values_[1], "未连接");
         }

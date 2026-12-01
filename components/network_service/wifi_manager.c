@@ -40,6 +40,7 @@ static EventGroupHandle_t events;
 static portMUX_TYPE snapshot_lock=portMUX_INITIALIZER_UNLOCKED;
 static wifi_manager_snapshot_t snapshot;
 static bool config_pending;
+static uint16_t disconnect_reason;
 static bool portal_requested;
 static uint32_t portal_session, published_session;
 /* Written only by the worker; copied alongside each published snapshot. */
@@ -199,7 +200,15 @@ static void network_event(void *arg, esp_event_base_t base, int32_t id, void *da
         const wifi_event_sta_scan_done_t *scan=data;
         xEventGroupSetBits(events,SCAN_DONE_BIT | (scan && scan->status ? SCAN_FAILED_BIT : 0));
     }
-    else if ((base==WIFI_EVENT && (id==WIFI_EVENT_STA_DISCONNECTED || id==WIFI_EVENT_STA_STOP)) ||
+    else if (base==WIFI_EVENT && id==WIFI_EVENT_STA_DISCONNECTED && data) {
+        const wifi_event_sta_disconnected_t *event=data;
+        portENTER_CRITICAL(&snapshot_lock);
+        disconnect_reason=event->reason;
+        portEXIT_CRITICAL(&snapshot_lock);
+        ESP_LOGI(TAG,"STA disconnected, reason=%u", (unsigned)event->reason);
+        xEventGroupClearBits(events,CONNECTED_BIT);
+    }
+    else if ((base==WIFI_EVENT && id==WIFI_EVENT_STA_STOP) ||
              (base==IP_EVENT && id==IP_EVENT_STA_LOST_IP)) xEventGroupClearBits(events,CONNECTED_BIT);
 }
 
@@ -527,6 +536,12 @@ static void network_worker(void *arg)
                     scan_active=false;
                 }
                 credentials=command.credentials;
+                ESP_LOGI(TAG,"Requested Wi-Fi network: %s",credentials.ssid);
+                view.connection_failed=false;
+                view.disconnect_reason=0;
+                portENTER_CRITICAL(&snapshot_lock);
+                disconnect_reason=0;
+                portEXIT_CRITICAL(&snapshot_lock);
                 need_save=true; /* Persist only after the requested STA gets an IP. */
                 credential_session=command.direct ? 0 : command.portal_session;
                 close_portal_at=0;
@@ -610,7 +625,7 @@ static void network_worker(void *arg)
             set_message(&view,"Wi-Fi disconnected. Reconnecting...");
         }
         poll_time_sync(connected && view.connected);
-        if (credentials.ssid[0] && !view.connected && !scan_active && (!view.provisioning || view.connecting)) {
+        if (!view.connection_failed && credentials.ssid[0] && !view.connected && !scan_active && (!view.provisioning || view.connecting)) {
             if (now>=next_retry) {
                 if (retry_config) {
                     retry_config=connect_sta(&credentials)!=ESP_OK;
@@ -622,7 +637,15 @@ static void network_worker(void *arg)
             }
             if (view.connecting && now>=attempt_deadline) {
                 view.connecting=false;
-                set_message(&view,view.provisioning?"Connection failed. Check password / 2.4 GHz.":
+                if (need_save) {
+                    view.connection_failed=true;
+                    portENTER_CRITICAL(&snapshot_lock);
+                    view.disconnect_reason=disconnect_reason;
+                    portEXIT_CRITICAL(&snapshot_lock);
+                    esp_wifi_disconnect();
+                    need_save=false;
+                    set_message(&view,"Connection failed. Check password / 2.4 GHz and select a network again.");
+                } else set_message(&view,view.provisioning?"Connection failed. Check password / 2.4 GHz.":
                             "Hotspot unavailable. Check 2.4 GHz; retrying...");
             }
         }

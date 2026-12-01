@@ -19,6 +19,8 @@ typedef struct {
     bool provisioning;
     bool credentials_saved;
     bool provisioning_success;
+    bool connection_failed;
+    uint16_t disconnect_reason;
     char ssid[33];
     char ap_ssid[33];
     char message[80];
