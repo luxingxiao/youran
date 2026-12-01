@@ -752,6 +752,13 @@ lvp_result lvp_ui_navigate(lvp_ui *ui, const char *page) {
         }
     return LVP_NOT_FOUND;
 }
+void *lvp_ui_object(lvp_ui *ui, const char *id) {
+    if (ui && id)
+        for (uint32_t i = 0; i < ui->schema->node_count; ++i)
+            if (ui->schema->nodes[i].id && strcmp(ui->schema->nodes[i].id, id) == 0)
+                return ui->objects[i];
+    return NULL;
+}
 lvp_result lvp_ui_bounds(lvp_ui *ui, uint32_t node, int32_t *x, int32_t *y, int32_t *w, int32_t *h) {
     lv_area_t a;
     if (!ui || node >= ui->schema->node_count || !x || !y || !w || !h)

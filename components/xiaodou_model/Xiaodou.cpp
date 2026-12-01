@@ -7,31 +7,19 @@
 #include "lvglplus_ui.h"
 #include "provider.h"
 #include "speech.hpp"
-#include <algorithm>
+#include "reply_card.hpp"
 #include <ctime>
 #include <deque>
-#include <vector>
+#include <utility>
 LV_IMAGE_DECLARE(img_xiaodou);
 
 namespace esp_brookesia::apps {
 namespace {
-constexpr char card[] =
-    R"({"version":"1.0","createSurface":{"surfaceId":"reply","catalogId":"urn:lvglplus:a2ui:mcu:1","dataModel":{},"components":[{"id":"root","component":"Column","children":["replay"]},{"id":"replay","component":"Button","child":"caption","action":{"event":{"name":"replay"}}},{"id":"caption","component":"Text","text":"再听一次"}]}})";
 const char *timestamp(void *) {
     static char date[32];
     time_t now = time(nullptr);
     struct tm utc;
     return gmtime_r(&now, &utc) && strftime(date, sizeof(date), "%FT%TZ", &utc) ? date : nullptr;
-}
-void style(lv_obj_t *obj) {
-    lv_obj_set_style_text_font(obj, &lv_font_zh_cn_20, 0);
-    if (lv_obj_check_type(obj, &lv_label_class) &&
-        !lv_obj_check_type(lv_obj_get_parent(obj), &lv_button_class)) {
-        lv_obj_set_width(obj, LV_PCT(100));
-        lv_label_set_long_mode(obj, LV_LABEL_LONG_WRAP);
-    }
-    for (unsigned i = 0; i < lv_obj_get_child_count(obj); ++i)
-        style(lv_obj_get_child(obj, i));
 }
 } // namespace
 class XiaodouModel final : public systems::phone::App {
@@ -46,7 +34,8 @@ class XiaodouModel final : public systems::phone::App {
     lvp_ui *view_ = nullptr;
     XiaozhiTurn current_, queued_;
     std::deque<std::string> history_;
-    std::vector<std::string> paragraphs_;
+    ReplyCard card_;
+    std::string pending_action_;
 
     std::string layoutPrompt() const {
         auto *data = cJSON_CreateObject();
@@ -60,9 +49,11 @@ class XiaodouModel final : public systems::phone::App {
         char *payload = cJSON_PrintUnformatted(data);
         std::string prompt;
         if (payload) {
-            prompt = "为本轮已经播报的小智答复选择适合小屏的分段。只返回 JSON 对象，"
-                     "字段 layout 取 paragraphs 或 list，starts 是每段起始句子序号数组，"
-                     "从 1 开始，最多 6 段。question 是用户原话，spoken_sentences 是本轮答复。\n";
+            prompt = "为小智已播报的答复选择小屏界面。只返回 JSON 对象。layout 选 weather（具体天气或预报）、"
+                     "steps（分步操作）、list 或 paragraphs。starts 为最多6个段落起始句序号，从1编号。"
+                     "天气时附 weather 对象，place 地点、period 时段、condition 天况、temperature 气温、"
+                     "wind 风向风力、humidity 湿度、feels 体感温度、tip 简短出行建议。各值必须从本轮 spoken_sentences 连续逐字摘取，"
+                     "保留单位、范围、约数和负号，缺失省略。多日或多地时 weather 为最多4项的数组，附 quote 为该项对应的连续原文，字段只从各自 quote 摘取。\n";
             prompt += payload;
         }
         cJSON_free(payload);
@@ -70,29 +61,10 @@ class XiaodouModel final : public systems::phone::App {
         return prompt;
     }
     void displayTurn(const char *layout) {
-        auto *json = layout ? cJSON_Parse(layout) : nullptr;
-        const char *kind = cJSON_GetStringValue(cJSON_GetObjectItem(json, "layout"));
-        bool list = kind && strcmp(kind, "list") == 0;
-        auto *starts = cJSON_GetObjectItem(json, "starts");
-        // The model controls only paragraph boundaries and bullets. Every sentence
-        // displayed comes from the spoken reply and stays in its original order.
-        std::vector<bool> breaks(current_.sentences.size(), false);
-        for (int i = 0; i < std::min(6, cJSON_GetArraySize(starts)); ++i) {
-            auto *index = cJSON_GetArrayItem(starts, i);
-            if (cJSON_IsNumber(index) && index->valuedouble == index->valueint &&
-                index->valueint > 0 && size_t(index->valueint) <= breaks.size())
-                breaks[index->valueint - 1] = true;
-        }
-        cJSON_Delete(json);
-        paragraphs_.clear();
-        paragraphs_.push_back(current_.question);
+        card_.load(current_, layout);
         std::string spoken;
-        for (size_t i = 0; i < current_.sentences.size(); ++i) {
-            if (!i || breaks[i])
-                paragraphs_.emplace_back(list ? "• " : "");
-            paragraphs_.back() += current_.sentences[i];
-            spoken += current_.sentences[i];
-        }
+        for (const auto &sentence : current_.sentences)
+            spoken += sentence;
         history_.push_back(current_.question + "\n" + spoken);
         while (history_.size() > 3)
             history_.pop_front();
@@ -115,57 +87,30 @@ class XiaodouModel final : public systems::phone::App {
             return 0;
         lvp_ui_destroy(app->view_);
         app->view_ = view;
-        if (view) {
-            style(app->panel_);
-            if (auto *page = lv_obj_get_child(app->panel_, -1)) {
-                lv_obj_add_flag(page, LV_OBJ_FLAG_SCROLLABLE);
-                lv_obj_set_scroll_dir(page, LV_DIR_VER);
-            }
-            lv_obj_add_flag(app->panel_, LV_OBJ_FLAG_SCROLLABLE);
-            lv_obj_set_scroll_dir(app->panel_, LV_DIR_VER);
-        }
+        if (view)
+            app->card_.style(view, app->reply_);
         return 1;
     }
-    static int replay(void *, const char *, const char *) {
-        return xd_replay();
+    static int action(void *user, const char *message, const char *) {
+        auto *app = static_cast<XiaodouModel *>(user);
+        auto *json = cJSON_Parse(message);
+        auto *event = cJSON_GetObjectItemCaseSensitive(json, "action");
+        const char *name = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(event, "name"));
+        bool ok = name != nullptr;
+        if (name && !strcmp(name, "replay"))
+            ok = xd_replay();
+        else if (name)
+            app->pending_action_ = name; // Rebuild after the A2UI event callback has returned.
+        cJSON_Delete(json);
+        return ok;
     }
     bool showReply() {
         if (session_)
             lvp_a2ui_destroy(session_);
-        lvp_a2ui_config cfg{
-            (uint16_t)round_ui::px(270), (uint16_t)round_ui::px(200), this, present, timestamp, replay};
+        lvp_a2ui_config cfg{(uint16_t)round_ui::px(ReplyCard::width),
+                            (uint16_t)round_ui::px(ReplyCard::height), this, present, timestamp, action};
         session_ = lvp_a2ui_create(&cfg);
-        auto *json = cJSON_Parse(card);
-        auto *surface = cJSON_GetObjectItem(json, "createSurface");
-        // Split on UTF-8 boundaries to respect the renderer's per-value limit.
-        auto *components = cJSON_GetObjectItem(surface, "components");
-        auto *children = cJSON_GetObjectItem(cJSON_GetArrayItem(components, 0), "children");
-        int index = 0;
-        for (const auto &paragraph : paragraphs_) {
-            size_t pos = 0;
-            while (pos < paragraph.size()) {
-                size_t end = std::min(paragraph.size(), pos + LVP_STRING_MAX);
-                while (end < paragraph.size() &&
-                       (static_cast<unsigned char>(paragraph[end]) & 0xc0) == 0x80)
-                    --end;
-                std::string id = "line" + std::to_string(index);
-                auto *line = cJSON_CreateObject();
-                cJSON_AddStringToObject(line, "id", id.c_str());
-                cJSON_AddStringToObject(line, "component", "Text");
-                cJSON_AddStringToObject(line, "text", paragraph.substr(pos, end - pos).c_str());
-                cJSON_AddItemToArray(components, line);
-                cJSON_InsertItemInArray(children, index++, cJSON_CreateString(id.c_str()));
-                pos = end;
-            }
-        }
-        char *payload = cJSON_PrintUnformatted(json);
-        char error[128]{};
-        bool ok = session_ && payload &&
-                  lvp_a2ui_receive(session_, payload, strlen(payload), error, sizeof(error)) == LVP_OK;
-        cJSON_free(payload);
-        cJSON_Delete(json);
-        printf("XD_VOICE a2ui=%d %s\n", ok, error);
-        return ok;
+        return card_.render(session_);
     }
     bool run() override {
         ESP_LOGI("xiaodou", "Voice screen opened");
@@ -185,10 +130,13 @@ class XiaodouModel final : public systems::phone::App {
         binding_ = app_ui::label(home_, "", 45, 292, 270, &lv_font_zh_cn_20, 0xe3f4ed);
         lv_obj_set_style_text_align(binding_, LV_TEXT_ALIGN_CENTER, 0);
 
-        reply_ = app_ui::box(root_, 0, 0, 360, 360, 0xffffff);
-        auto *dismiss = app_ui::button(reply_, LV_SYMBOL_CLOSE, 158, 23, 44, 40, 2, tap, this);
+        reply_ = app_ui::box(root_, 0, 0, 360, 360, 0x10283d);
+        auto *dismiss = app_ui::button(reply_, LV_SYMBOL_CLOSE, 158, 10, 44, 36, 2, tap, this);
         lv_obj_set_style_radius(dismiss, LV_RADIUS_CIRCLE, 0);
-        panel_ = app_ui::box(reply_, 45, 76, 270, 200, 0xffffff);
+        lv_obj_set_style_bg_color(dismiss, lv_color_hex(0x294858), 0);
+        lv_obj_set_style_text_color(lv_obj_get_child(dismiss, 0), lv_color_hex(0xdeeee9), 0);
+        panel_ = app_ui::box(reply_, (360 - ReplyCard::width) / 2, 54, ReplyCard::width, ReplyCard::height);
+        lv_obj_set_style_bg_opa(panel_, LV_OPA_TRANSP, 0);
         lv_obj_add_flag(reply_, LV_OBJ_FLAG_HIDDEN);
         for (auto code : {LV_EVENT_PRESSED, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST})
             lv_obj_add_event_cb(button, voiceEvent, code, this);
@@ -230,6 +178,11 @@ class XiaodouModel final : public systems::phone::App {
         }
     }
     void tick() {
+        if (!pending_action_.empty()) {
+            if (card_.navigate(pending_action_))
+                showReply();
+            pending_action_.clear();
+        }
         char binding[96];
         xd_binding_status(binding, sizeof(binding));
         app_ui::text(binding_, strcmp(binding, "小智设备已绑定") == 0 ? "" : binding);
@@ -263,6 +216,7 @@ class XiaodouModel final : public systems::phone::App {
     }
     bool back() override {
         ESP_LOGI("xiaodou", "Back navigation, reply visible=%d", reply_ && !lv_obj_has_flag(reply_, LV_OBJ_FLAG_HIDDEN));
+        pending_action_.clear();
         if (reply_ && !lv_obj_has_flag(reply_, LV_OBJ_FLAG_HIDDEN)) {
             lv_obj_add_flag(reply_, LV_OBJ_FLAG_HIDDEN);
             lv_obj_remove_flag(home_, LV_OBJ_FLAG_HIDDEN);
@@ -276,6 +230,7 @@ class XiaodouModel final : public systems::phone::App {
         xd_cancel_voice();
         recording_ = false;
         queued_ = {};
+        pending_action_.clear();
         discard_ = awaiting_;
         if (timer_)
             lv_timer_delete(timer_);
@@ -289,6 +244,7 @@ class XiaodouModel final : public systems::phone::App {
         return true;
     }
     bool pause() override {
+        pending_action_.clear();
         ESP_LOGI("xiaodou", "Voice screen paused");
         xd_cancel_voice();
         recording_ = false;

@@ -42,6 +42,8 @@ lvp_result lvp_ui_replace(lvp_ui **ui, lvp_context **context, lvp_package **pack
                           size_t length, char *error, size_t error_size);
 /* Canvas-free firmware path: attach to an application's initialized lv_display. */
 lvp_ui *lvp_ui_embed(lvp_context *context, void *parent);
+/* Borrow an embedded LVGL object by schema ID for platform styling. Owned by ui. */
+void *lvp_ui_object(lvp_ui *ui, const char *id);
 lvp_ui *lvp_ui_attach(lvp_context *context, void *lv_display);
 #ifdef __cplusplus
 }
