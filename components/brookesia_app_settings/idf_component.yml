@@ -1,0 +1,14 @@
+version: 0.1.0
+dependencies:
+  brookesia_core:
+    public: true
+  app_support:
+    public: true
+  bsp_extra:
+    public: true
+  network_service:
+    public: true
+  location_service:
+    public: true
+  battery_service:
+    public: true

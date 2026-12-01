@@ -1,0 +1,6 @@
+version: 0.1.0
+dependencies:
+  brookesia_core:
+    public: true
+  app_support:
+    public: true

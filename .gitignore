@@ -5,3 +5,9 @@
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+
+/build/
+/managed_components/
+/sdkconfig
+/sdkconfig.old
+.DS_Store
