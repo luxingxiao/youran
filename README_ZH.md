@@ -18,7 +18,7 @@ idf.py set-target esp32s3 build flash monitor
 
 ## 预期现象
 
-设备默认打开小豆，可返回桌面使用其他应用。构建前运行 `git submodule update --init third_party/esp-claw`。凭证配置和验收步骤见[小豆通过 Wi-Fi 调用 GLM-5.3](docs/xiaodou-direct.md)。
+开机进入桌面，点击「小豆」图标打开 Agent。构建前运行 `git submodule update --init third_party/esp-claw`。凭证配置和验收步骤见[小豆通过 Wi-Fi 调用 GLM-5.3](docs/xiaodou-direct.md)。
 
 ## 常见问题
 

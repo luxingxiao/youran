@@ -18,7 +18,7 @@ idf.py set-target esp32s3 build flash monitor
 
 ## Expected Result
 
-The device opens Xiaodou by default. Initialize the pinned ESP-Claw source with `git submodule update --init third_party/esp-claw` before building. See the [GLM-5.3 Wi-Fi probe](docs/xiaodou-direct.md) for provisioning and on-device testing.
+The device opens the desktop. Tap 小豆 to launch the agent. Initialize the pinned ESP-Claw source with `git submodule update --init third_party/esp-claw` before building. See the [GLM-5.3 Wi-Fi probe](docs/xiaodou-direct.md) for provisioning and on-device testing.
 
 ## Troubleshooting
 
