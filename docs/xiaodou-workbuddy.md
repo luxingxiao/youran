@@ -1,5 +1,7 @@
 # 小豆的 ESP-Claw 订阅模型验证
 
+本文记录历史版本 `0ed7a46` 的 USB 订阅测试。当前固件见[Wi-Fi 直连验证](xiaodou-direct.md)。
+
 验证版本使用 ESP-IDF 6.1、ESP32-S3-Touch-AMOLED-1.75C，以及固定在 50072775 的 ESP-Claw。小豆是开机默认应用。板端通过 claw_core_start_run 发起文本请求，调用注册的 workbuddy_usb 后端，最终从 claw_core_receive_for 取得模型回复并校验。USB 连接的电脑负责调用已登录的腾讯 CodeBuddy CLI。模型账号凭证保留在电脑上。
 
 ## 复现
