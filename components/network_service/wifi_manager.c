@@ -34,12 +34,13 @@
 static const char *TAG="s143_wifi";
 extern const char root_html_start[] asm("_binary_root_html_start");
 extern const char root_html_end[] asm("_binary_root_html_end");
-typedef struct { bool scan; bool direct; uint32_t portal_session; wifi_credentials_t credentials; } command_t;
+typedef struct { bool scan; bool disconnect; bool direct; uint32_t portal_session; wifi_credentials_t credentials; } command_t;
 static QueueHandle_t commands;
 static EventGroupHandle_t events;
 static portMUX_TYPE snapshot_lock=portMUX_INITIALIZER_UNLOCKED;
 static wifi_manager_snapshot_t snapshot;
 static bool config_pending;
+static uint16_t disconnect_reason;
 static bool portal_requested;
 static uint32_t portal_session, published_session;
 /* Written only by the worker; copied alongside each published snapshot. */
@@ -199,7 +200,15 @@ static void network_event(void *arg, esp_event_base_t base, int32_t id, void *da
         const wifi_event_sta_scan_done_t *scan=data;
         xEventGroupSetBits(events,SCAN_DONE_BIT | (scan && scan->status ? SCAN_FAILED_BIT : 0));
     }
-    else if ((base==WIFI_EVENT && (id==WIFI_EVENT_STA_DISCONNECTED || id==WIFI_EVENT_STA_STOP)) ||
+    else if (base==WIFI_EVENT && id==WIFI_EVENT_STA_DISCONNECTED && data) {
+        const wifi_event_sta_disconnected_t *event=data;
+        portENTER_CRITICAL(&snapshot_lock);
+        disconnect_reason=event->reason;
+        portEXIT_CRITICAL(&snapshot_lock);
+        ESP_LOGI(TAG,"STA disconnected, reason=%u", (unsigned)event->reason);
+        xEventGroupClearBits(events,CONNECTED_BIT);
+    }
+    else if ((base==WIFI_EVENT && id==WIFI_EVENT_STA_STOP) ||
              (base==IP_EVENT && id==IP_EVENT_STA_LOST_IP)) xEventGroupClearBits(events,CONNECTED_BIT);
 }
 
@@ -248,7 +257,7 @@ static esp_err_t config_post(httpd_req_t *request)
     if (!wifi_credentials_parse(body,used,&command.credentials))
         return httpd_resp_send_err(request,HTTPD_400_BAD_REQUEST,"Invalid SSID or password");
     portENTER_CRITICAL(&snapshot_lock);
-    bool busy=config_pending || snapshot.connecting || scan_snapshot.running || !portal_requested;
+    bool busy=config_pending || !portal_requested;
     if (!busy) { config_pending=true; command.portal_session=portal_session; }
     portEXIT_CRITICAL(&snapshot_lock);
     if (busy) {
@@ -475,6 +484,7 @@ static void network_worker(void *arg)
     memcpy(view.ssid,credentials.ssid,sizeof(view.ssid));
     view.connecting=true;
     result=connect_sta(&credentials);
+    bool retry_config=result!=ESP_OK;
     int64_t attempt_deadline=esp_timer_get_time()+CONNECT_TIMEOUT_US;
     int64_t next_retry=esp_timer_get_time()+RETRY_US,close_portal_at=0;
     set_message(&view,result==ESP_OK?"Connecting to Wi-Fi...":"Wi-Fi retry pending...");
@@ -482,7 +492,23 @@ static void network_worker(void *arg)
     for (;;) {
         command_t command;
         if (xQueueReceive(commands,&command,pdMS_TO_TICKS(100))==pdTRUE) {
-            if (command.scan) {
+            if (command.disconnect) {
+                result=esp_wifi_disconnect();
+                if (result==ESP_OK || result==ESP_ERR_WIFI_NOT_CONNECT) {
+                    xEventGroupClearBits(events,CONNECTED_BIT);
+                    memset(&credentials,0,sizeof(credentials));
+                    need_save=false;
+                    close_portal_at=0;
+                    view.connected=false;
+                    view.connecting=false;
+                    view.connection_failed=false;
+                    view.provisioning_success=false;
+                    view.ssid[0]=0;
+                    set_message(&view,"Disconnected");
+                } else {
+                    ESP_LOGW(TAG,"Disconnect failed: %s",esp_err_to_name(result));
+                }
+            } else if (command.scan) {
                 portENTER_CRITICAL(&snapshot_lock);
                 bool want_portal=portal_requested;
                 portEXIT_CRITICAL(&snapshot_lock);
@@ -526,13 +552,20 @@ static void network_worker(void *arg)
                     scan_active=false;
                 }
                 credentials=command.credentials;
-                need_save=command.direct; /* 直接连接也保存凭据 */
+                ESP_LOGI(TAG,"Requested Wi-Fi network: %s",credentials.ssid);
+                view.connection_failed=false;
+                view.disconnect_reason=0;
+                portENTER_CRITICAL(&snapshot_lock);
+                disconnect_reason=0;
+                portEXIT_CRITICAL(&snapshot_lock);
+                need_save=true; /* Persist only after the requested STA gets an IP. */
                 credential_session=command.direct ? 0 : command.portal_session;
                 close_portal_at=0;
                 view.connected=false; view.connecting=true; view.credentials_saved=false;
                 view.provisioning_success=false;
                 memcpy(view.ssid,credentials.ssid,sizeof(view.ssid));
                 result=connect_sta(&credentials);
+                retry_config=result!=ESP_OK;
                 attempt_deadline=esp_timer_get_time()+CONNECT_TIMEOUT_US;
                 next_retry=esp_timer_get_time()+RETRY_US;
                 set_message(&view,result==ESP_OK?"Connecting to your Wi-Fi...":"Wi-Fi retry pending...");
@@ -593,7 +626,7 @@ static void network_worker(void *arg)
                     view.credentials_saved=save_credentials(&credentials);
                     save_failed=!view.credentials_saved;
                     need_save=false;
-                    view.provisioning_success=credential_session==worker_session;
+                    view.provisioning_success=view.provisioning && credential_session==worker_session && !save_failed;
                 }
                 set_message(&view,save_failed?"Connected; could not save Wi-Fi.":"Connected");
                 close_portal_at=view.provisioning&&view.provisioning_success?now+5000000:0;
@@ -608,14 +641,27 @@ static void network_worker(void *arg)
             set_message(&view,"Wi-Fi disconnected. Reconnecting...");
         }
         poll_time_sync(connected && view.connected);
-        if (credentials.ssid[0] && !view.connected && !scan_active && (!view.provisioning || view.connecting)) {
+        if (!view.connection_failed && credentials.ssid[0] && !view.connected && !scan_active && (!view.provisioning || view.connecting)) {
             if (now>=next_retry) {
-                esp_wifi_connect(); next_retry=now+RETRY_US;
+                if (retry_config) {
+                    retry_config=connect_sta(&credentials)!=ESP_OK;
+                } else {
+                    esp_wifi_connect();
+                }
+                next_retry=now+RETRY_US;
                 if (!view.connecting) { view.connecting=true; attempt_deadline=now+CONNECT_TIMEOUT_US; publish(&view); }
             }
             if (view.connecting && now>=attempt_deadline) {
                 view.connecting=false;
-                set_message(&view,view.provisioning?"Connection failed. Check password / 2.4 GHz.":
+                if (need_save) {
+                    view.connection_failed=true;
+                    portENTER_CRITICAL(&snapshot_lock);
+                    view.disconnect_reason=disconnect_reason;
+                    portEXIT_CRITICAL(&snapshot_lock);
+                    esp_wifi_disconnect();
+                    need_save=false;
+                    set_message(&view,"Connection failed. Check password / 2.4 GHz and select a network again.");
+                } else set_message(&view,view.provisioning?"Connection failed. Check password / 2.4 GHz.":
                             "Hotspot unavailable. Check 2.4 GHz; retrying...");
             }
         }
@@ -705,7 +751,7 @@ bool wifi_manager_connect(const char *ssid, const char *password)
     if (!wifi_credentials_valid(&creds)) return false;
 
     portENTER_CRITICAL(&snapshot_lock);
-    bool busy = config_pending || snapshot.connecting || scan_snapshot.running || snapshot.provisioning;
+    bool busy = !snapshot.ready || config_pending || portal_requested || snapshot.provisioning;
     if (!busy) config_pending = true;
     portEXIT_CRITICAL(&snapshot_lock);
     if (busy) return false;
@@ -729,4 +775,12 @@ int8_t wifi_manager_get_rssi(void)
         return ap.rssi;
     }
     return -127;
+}
+
+bool wifi_manager_disconnect(void)
+{
+    wifi_manager_snapshot_t view;
+    wifi_manager_get_snapshot(&view);
+    command_t command={.disconnect=true};
+    return view.ready && xQueueSend(commands,&command,0)==pdTRUE;
 }

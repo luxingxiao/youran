@@ -4,7 +4,7 @@
 
 ## What It Does
 
-Runs the ESP-Brookesia phone-style UI with the bundled SquareLine demo app.
+Runs the ESP-Brookesia phone-style UI with the Youran applications.
 
 ## Hardware Required
 
@@ -18,7 +18,7 @@ idf.py set-target esp32s3 build flash monitor
 
 ## Expected Result
 
-The display shows a home screen with a status bar clock and app icons; touch navigates between screens and opens the demo app.
+The display shows a home screen with a status bar clock and app icons; touch navigates between screens and opens apps.
 
 ## Troubleshooting
 

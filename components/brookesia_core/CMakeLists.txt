@@ -124,7 +124,7 @@ if(CONFIG_ESP_BROOKESIA_ENABLE_SYSTEMS)
 endif()
 
 #
-# Chinese font (GB2312 Level-1 + ASCII, 16px)
+# Chinese font (GB2312 + ASCII, 16px)
 #
 set(FONTS_SRC_DIR ${PROJ_SRC_DIR}/src/fonts)
 file(GLOB FONTS_SRCS_C ${FONTS_SRC_DIR}/*.c)

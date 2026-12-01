@@ -5,6 +5,8 @@
  */
 #pragma once
 
+#include "lv_font_zh_cn_16.h"
+
 #include "systems/phone/widgets/recents_screen/esp_brookesia_recents_screen.hpp"
 #include "systems/phone/assets/esp_brookesia_phone_assets.h"
 
@@ -16,7 +18,7 @@ constexpr RecentsScreenSnapshot::Data STYLESHEET_DEFAULT_DARK_RECENTS_SCREEN_SNA
         .main_size = gui::StyleSize::RECT_W_PERCENT(40, 16),
         .main_layout_column_pad = 10,
         .icon_size = gui::StyleSize::SQUARE_PERCENT(100),
-        .text_font = gui::StyleFont::HEIGHT_PERCENT(80),
+        .text_font = gui::StyleFont::CUSTOM_SIZE(16, &lv_font_zh_cn_16),
         .text_color = gui::StyleColor::COLOR(0xFFFFFF),
     },
     .image = {
