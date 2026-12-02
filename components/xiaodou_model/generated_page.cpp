@@ -162,11 +162,35 @@ int send(void *user, const char *message, const char *) {
     page->action = message;
     return 1;
 }
+// Check controls on the initial page; navigation targets are validated by the native loader.
+bool hasLocalInput(const lvp_schema &schema) {
+    for (unsigned i = 0; i < schema.node_count; ++i) {
+        const auto &node = schema.nodes[i];
+        unsigned root = i;
+        while (schema.nodes[root].parent >= 0) root = unsigned(schema.nodes[root].parent);
+        if (strcmp(schema.nodes[root].id, schema.initial_page)) continue;
+        for (unsigned j = 0; j < node.binding_count; ++j)
+            if (node.bindings[j].two_way) return true;
+        if (node.kind == 2)
+            for (unsigned j = 0; j < node.property_count; ++j)
+                if (!strcmp(node.properties[j].name, "navigate") &&
+                    strcmp(node.properties[j].value, schema.initial_page)) return true;
+        if (!node.command || !*node.command) continue;
+        for (unsigned j = 0; j < schema.command_count; ++j)
+            if (schema.commands[j].signal >= 0 && !strcmp(node.command, schema.commands[j].name))
+                return true;
+        if (schema.program)
+            for (unsigned j = 0; j < schema.program->action_count; ++j)
+                if (!strcmp(node.command, schema.program->actions[j].name)) return true;
+    }
+    return false;
+}
 struct Job {
     unsigned generation;
     std::string envelope;
     ReplyCard fallback;
     int width, height;
+    bool expectApp;
 };
 std::mutex lock;
 bool workerRunning = false;
@@ -186,7 +210,7 @@ void worker(void *) {
         }
         auto page = std::make_unique<GeneratedPage>();
         page->fallback = std::move(job->fallback);
-        page->compile(std::move(job->envelope), job->width, job->height);
+        page->compile(std::move(job->envelope), job->width, job->height, job->expectApp);
         std::lock_guard<std::mutex> guard(lock);
         if (job->generation == generation)
             ready = std::move(page);
@@ -200,10 +224,10 @@ void GeneratedPage::registerAssets() {
     for (size_t i = 0; i < sizeof(assets) / sizeof(*assets); ++i)
         lvp_ui_register_image(assets[i].path, &weather_icons[i]);
 }
-bool GeneratedPage::request(std::string envelope, ReplyCard fallback, int width, int height) {
+bool GeneratedPage::request(std::string envelope, ReplyCard fallback, int width, int height, bool expectApp) {
     std::lock_guard<std::mutex> guard(lock);
     ready.reset();
-    pending.reset(new Job{++generation, std::move(envelope), std::move(fallback), width, height});
+    pending.reset(new Job{++generation, std::move(envelope), std::move(fallback), width, height, expectApp});
     if (workerRunning)
         return true;
     workerRunning = xTaskCreateWithCaps(worker, "xd_xml", 16384, nullptr, 3, nullptr,
@@ -251,7 +275,7 @@ lvp_source *GeneratedPage::loadCompiled(void *user, const char *manifest, const 
     }
     return loadXml(manifest, xml, model, error, size);
 }
-bool GeneratedPage::compile(std::string response, int width, int height) {
+bool GeneratedPage::compile(std::string response, int width, int height, bool expectApp) {
     lvp_a2ui_config cfg{uint16_t(width), uint16_t(height), this, present, timestamp, send};
     lvp_a2ui_resources resources{styles, imagePath, loadCompiled};
     session_ = lvp_a2ui_create_with_resources(&cfg, &resources);
@@ -265,6 +289,7 @@ bool GeneratedPage::compile(std::string response, int width, int height) {
     const char *model = cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(json, "modelXml"));
     char error[128]{};
     const bool minesweeper = intent && !strcmp(intent, "minesweeper");
+    application = expectApp || (intent && !strcmp(intent, "application"));
     if (xml && model && !minesweeper) {
         char manifest[140];
         snprintf(manifest, sizeof(manifest),
@@ -274,7 +299,11 @@ bool GeneratedPage::compile(std::string response, int width, int height) {
         if (native_) {
             context = lvp_source_context(native_);
             const auto *schema = lvp_get_schema(context);
-            if (schema->node_count <= 64 && schema->signal_count <= 32) {
+            if (schema->node_count > 64 || schema->signal_count > 32)
+                snprintf(error, sizeof(error), "limit: 64 nodes and 32 signals");
+            else if (application && !hasLocalInput(*schema))
+                snprintf(error, sizeof(error), "no visible control bound to a local action or writable signal");
+            else {
                 lvp_set_command_handler(context, nativeAction, this);
                 envelope = std::move(response);
                 cJSON_Delete(json);
@@ -295,7 +324,7 @@ bool GeneratedPage::compile(std::string response, int width, int height) {
         gameActive_ = true;
     }
     cJSON_Delete(json);
-    if (!response.empty() &&
+    if ((!application || minesweeper) && !response.empty() &&
         lvp_a2ui_receive(session_, response.data(), response.size(), error, sizeof(error)) == LVP_OK &&
         context) {
         envelope = std::move(response);
@@ -304,11 +333,63 @@ bool GeneratedPage::compile(std::string response, int width, int height) {
     gameActive_ = false;
     if (superseded())
         return false;
+    if (application) {
+        envelope = std::move(response);
+        validationError = *error ? error : "return dashboardXml and modelXml with working controls";
+        return false;
+    }
     usedFallback = true;
     gameLayout_.clear();
     lvp_a2ui_destroy(session_);
     session_ = lvp_a2ui_create_with_resources(&cfg, &resources);
     return session_ && fallback.render(session_) && context;
+}
+void GeneratedPage::stylePages(lvp_ui *view) const {
+    const auto *schema = lvp_get_schema(context);
+    auto prop = [](const lvp_node_def &node, const char *key) {
+        for (unsigned j = 0; j < node.property_count; ++j)
+            if (!strcmp(node.properties[j].name, key)) return node.properties[j].value;
+        return "";
+    };
+    for (unsigned i = 0; i < schema->node_count; ++i) {
+        const auto &node = schema->nodes[i];
+        if (node.kind != 0) continue;
+        auto *obj = static_cast<lv_obj_t *>(lvp_ui_object(view, node.id));
+        if (!obj) continue;
+        if (node.parent >= 0) {
+            if (!*prop(node, "direction")) continue;
+            bool widthBound = false, heightBound = false;
+            for (unsigned j = 0; j < node.binding_count; ++j) {
+                widthBound |= node.bindings[j].property == LVP_BIND_WIDTH;
+                heightBound |= node.bindings[j].property == LVP_BIND_HEIGHT;
+            }
+            const auto &parent = schema->nodes[node.parent];
+            // LVGL's fixed default panel size clips unspecified rows and columns.
+            if (!*prop(node, "width") && !widthBound)
+                lv_obj_set_width(obj, !strcmp(prop(parent, "direction"), "row") ? LV_SIZE_CONTENT : LV_PCT(100));
+            if (!*prop(node, "height") && !heightBound) lv_obj_set_height(obj, LV_SIZE_CONTENT);
+            if (parent.parent < 0 && !strcmp(prop(node, "height"), "100%") &&
+                !strcmp(prop(node, "direction"), "column") && !*prop(node, "scroll")) {
+                lv_obj_add_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
+                lv_obj_set_scroll_dir(obj, LV_DIR_VER);
+            }
+            continue;
+        }
+        bool background = false, foreground = false;
+        for (unsigned j = 0; j < node.property_count; ++j) {
+            background |= !strcmp(node.properties[j].name, "bg");
+            foreground |= !strcmp(node.properties[j].name, "color");
+        }
+        for (unsigned j = 0; j < node.binding_count; ++j) {
+            background |= node.bindings[j].property == LVP_BIND_BG;
+            foreground |= node.bindings[j].property == LVP_BIND_COLOR;
+        }
+        if (!background) lv_obj_set_style_bg_color(obj, lv_color_hex(0x10283d), 0);
+        if (!foreground) {
+            auto bg = lv_obj_get_style_bg_color(obj, LV_PART_MAIN);
+            lv_obj_set_style_text_color(obj, lv_color_brightness(bg) < 128 ? lv_color_white() : lv_color_black(), 0);
+        }
+    }
 }
 std::string GeneratedPage::boardData() const {
     auto *obj = cJSON_CreateObject();

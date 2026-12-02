@@ -78,8 +78,11 @@ void lvp_xml_check_attrs(builder *b, const element *e, const char *allowed) {
         size_t n = strlen(*a);
         for (;;) {
             p += strspn(p, " ");
-            if (!*p)
-                lvp_xml_reject(b, "unsupported attribute on XML element");
+            if (!*p) {
+                char message[96];
+                snprintf(message, sizeof(message), "unsupported attribute %.32s on %.32s", *a, e->tag);
+                lvp_xml_reject(b, message);
+            }
             size_t k = strcspn(p, " ");
             if (k == n && !memcmp(*a, p, n))
                 break;

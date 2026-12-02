@@ -392,7 +392,7 @@ static void property(lvp_ui *ui, uint32_t index, const char *name, const char *v
         else if (!strcmp(value, "bottom-right"))
             align = LV_ALIGN_BOTTOM_RIGHT;
         lv_obj_set_align(obj, align);
-    } else if (!strcmp(name, "fontSize"))
+    } else if (!strcmp(name, "fontSize") && !node_property(&ui->schema->nodes[index], "font"))
         lv_obj_set_style_text_font(obj, font(n), 0);
     else if (!strcmp(name, "font")) {
         uint32_t i;

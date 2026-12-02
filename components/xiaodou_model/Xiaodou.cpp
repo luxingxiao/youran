@@ -29,7 +29,21 @@ class XiaodouModel final : public systems::phone::App {
     std::deque<std::string> history_;
     std::string event_;
 
-    std::string layoutPrompt() const {
+    bool expectApp_ = false, retried_ = false;
+    uint32_t pageStarted_ = 0;
+    // Preserve explicit launch/build requests even if the model mislabels its reply as an answer.
+    // Other requests are classified semantically by GLM in the response envelope.
+    static bool asksForApp(const std::string &question) {
+        for (auto request : {"我想玩", "我要玩", "给我玩", "开发一个", "开发一款", "做个可操作", "做个互动"})
+            if (question.find(request) != std::string::npos) return true;
+        for (auto verb : {"做", "制作", "写", "建", "设计", "生成", "开发", "打开", "启动", "想玩", "玩个", "玩一"})
+            if (question.find(verb) != std::string::npos)
+                for (auto noun : {"应用", "游戏", "工具", "记录器", "计算器", "计时器", "小程序", "交互界面"})
+                    if (question.find(noun) != std::string::npos) return true;
+        return false;
+    }
+
+    std::string layoutPrompt(const char *repair = nullptr) const {
         auto *data = cJSON_CreateObject();
         cJSON_AddStringToObject(data, "question", current_.question.c_str());
         auto *sentences = cJSON_AddArrayToObject(data, "spoken_sentences");
@@ -41,10 +55,15 @@ class XiaodouModel final : public systems::phone::App {
         char *payload = cJSON_PrintUnformatted(data);
         std::string prompt;
         if (payload) {
-            prompt = R"(你是小豆的界面 Agent。根据本轮 question 判断意图，直接返回一个可交互的中文圆屏应用。事实与数字以同轮 spoken_sentences 为准。用户要求扫雷时返回 {"intent":"minesweeper","title":"扫雷","mines":3,"dashboardXml":"<dashboard version='1'><page id='game' direction='column' scroll='vertical' bg='#123647'><panel id='minefield'/></page></dashboard>"}，可按用户要求自由设计 XML 外观和说明，保留精确占位 <panel id='minefield'/>，端侧填入可玩的棋盘。其他意图请自由组合组件实现，不受预设场景限制。只返回完整 JSON，无 Markdown。
-优先返回 {"dashboardXml":"<dashboard version='1'><page id='main' direction='column' scroll='vertical' padding='6' gap='4' bg='#10283d'><text id='heading' font='xiaodou' color='#91e0bc' width='100%' text='标题'/><button id='more' font='xiaodou' text='展开'><on event='click' command='details'/></button></page></dashboard>","modelXml":"<model version='1'><command name='details'/></model>"}。这是 LVGL Plus 原生布局和模型 XML。用 panel 排版，text 用 text 属性，所有中文使用 xiaodou 字体。可用 signal/computed、bind、slider 和 button 实现互动；需要继续推理的操作声明 command。天气 image.src 用 A:w/sun.png 等本地图片。返回成对完整 XML，妥善转义属性。
-也可以返回标准 LVGL Plus A2UI 消息，由设备编译成上述 XML。示例：{"version":"1.0","createSurface":{"surfaceId":"result","catalogId":"urn:lvglplus:a2ui:mcu:2","components":[{"id":"root","component":"Column","style":"page","children":["title","text","more"]},{"id":"title","component":"Text","style":"heading","text":"标题"},{"id":"text","component":"Text","style":"body","text":"回答"},{"id":"more","component":"Button","style":"control","child":"label","action":{"event":{"name":"details","context":{"topic":"详细信息"}}}},{"id":"label","component":"Text","text":"展开"}]}}
-组件 ID 唯一，用英文字母开头。Row/Column 用 children 引用子组件，各子组件仅引用一次。Button 的 child 必须是无 style 的 Text。Text 建议使用 body 或 heading。Slider 用 value:{"@path":"/level"} 绑定 createSurface.dataModel 里的整数。Image.asset 可选 sun/cloud/overcast/rain/thunder/snow/fog。天气应包含图标和明确的地点、温度和时段。按钮 event.name=replay 可重播语音；自定义事件由你根据 context 和之前页面继续生成下一页。对于板子无法执行的外部操作，请说明能力边界。最多 64 个组件，优先精简。)";
+            prompt = R"XD(你是小豆的应用生成 Agent。判断 question 要达成的目标。spoken_sentences 是语音搭档小智说过的话：问答要保持事实和数字一致；若用户要创建、玩、使用或操作应用，执行用户的目标。小智关于自身能力的拒绝、转移话题和建议不能代表小豆的能力。recent_turns 只用于理解上下文。
+直接返回 JSON {"intent":"application 或 answer","dashboardXml":"...","modelXml":"..."}。应用要提供可操作的最小完整功能，操作后立即呈现状态变化。先实现最关键的一项任务，复杂主题选能在小屏完成的一种玩法或操作，不必实现所有现实细节。优先使用一屏、十余个控件、短变量名和紧凑 XML；能通过点击完成一回合的应用无需模拟每一帧。信息查询可以生成信息卡和后续操作。只使用下面的设备能力。没有联网数据或真实外设能力时如实表达。只输出完整 JSON，不加 Markdown。优先输出约 3000 字节，两份 XML 都必须闭合。核心操作按钮放在首屏，不添加用户没要求的指标。装饰使用几何图形或已注册图片，设备字库无法显示彩色 emoji。
+dashboardXml 根为 <dashboard version='1'><page id='main' direction='column' scroll='vertical'>...</page></dashboard>。容器 panel 可用 direction='row' 或 'column'；自由定位的容器不写 direction，用数值 x/y。组件限 panel,text,button,bar,slider,arc,switch,image。所有中文文本和按钮用 font='xiaodou'，text='标题'。尺寸为整数或百分比，bg/color 为 #RRGGBB。可用圆角 panel 和 x/y 绑定绘制并移动图形。天气图标 src='A:w/sun.png' 等。多页应用可用 button 的 navigate 属性指定另一个 page 的 id。button 内 <on event='click' command='add'/>；text 内 <bind property='text' signal='n' format='次数 %d'/>；slider 内 <bind property='value' signal='level' direction='two-way'/>。id 全局唯一。属性严格限于 id,x,y,width,height,bg,color,radius,padding,gap,direction,align,fontSize,textAlign,text,min,max,value,hidden,border,borderColor,opacity,bgOpacity,grow,src,navigate,startAngle,endAngle,font,bgEnd,gradientDirection,clip,scroll。按钮直接用 text 属性。
+modelXml 根为 <model version='1'>。可定义 <signal name='n' type='integer' initial='0'/>、<computed name='total' expression='n*2'/>、<action name='add'><set target='n' expression='n+1'/></action>。action 可含多个 set，每个 target 在同一 action 只能写一次，表达式读取操作前的值。set/computed/guard 只支持数字和布尔值，不支持字符串赋值或拼接。连续量用 number，integer 必须始终写入整数。状态说明用多个固定 text 绑定 hidden 来切换，数字用 bind 的 format 显示。按钮通过同名 action 更新状态。定时功能用 <timer intervalMs='100' command='step'/> 触发本地 action，周期动作可写 <action name='step' guard='running'><set target='n' expression='n+1'/></action>。guard 是属性，action 子元素只能是 set。需要可暂停时钟时用 <clock name='sim' running='running'/> 并绑定 sim.ms，running 必须是 boolean 信号。支持四则、比较、布尔、?:、sin/cos（弧度）、abs/floor/ceil/min/max/hypot/sqrt/clamp。XML 属性中的 < 和 & 必须写成 &lt; 和 &amp;。不要生成脚本、未声明的信号、未支持的标签或属性。上限 64 个组件、32 个信号，定时器最短 40ms。
+用这些构件自由实现当前目标，自行设计状态、计算、控件和操作。动态应用包含能操作的对象、操作规则、结果反馈和再次操作的方式。仅当点击需要语言推理时使用空 <command name='details'/> 让小豆携带当前状态请求下一页。信息卡也可返回标准 LVGL Plus A2UI createSurface。已有可选扫雷组件使用 intent=minesweeper、mines 和 dashboardXml 中的 <panel id='minefield'/>。)XD";
+            prompt += "\n显示区域像素 " + std::to_string(round_ui::px(ReplyCard::width)) + "x" +
+                      std::to_string(round_ui::px(ReplyCard::height));
+            if (expectApp_) prompt += "\n本轮明确要求可执行应用，intent=application。";
+            if (repair) prompt += std::string("\n上一版未通过设备验证。根据以下原因重新生成完整可执行的两个 XML：") + repair;
             if (!event_.empty() && page_) {
                 prompt += "\n上次界面：" + page_->envelope + "\n本次用户操作：" + event_;
             }
@@ -58,7 +77,7 @@ class XiaodouModel final : public systems::phone::App {
         ReplyCard fallback;
         fallback.load(current_, nullptr);
         if (!GeneratedPage::request(layout ? layout : "", std::move(fallback),
-                                    round_ui::px(ReplyCard::width), round_ui::px(ReplyCard::height)))
+                                    round_ui::px(ReplyCard::width), round_ui::px(ReplyCard::height), expectApp_))
             app_ui::text(status_, "界面内存不足");
     }
     bool recording_ = false, awaiting_ = false, discard_ = false;
@@ -70,6 +89,7 @@ class XiaodouModel final : public systems::phone::App {
         lvp_ui_destroy(view_);
         view_ = nullptr;
         page_.reset();
+        if (timer_) lv_timer_set_period(timer_, 100);
     }
     void interrupt() {
         xd_cancel_voice();
@@ -79,6 +99,7 @@ class XiaodouModel final : public systems::phone::App {
         queued_ = {};
         recording_ = false;
         event_.clear();
+        retried_ = expectApp_ = false;
         dropPage();
     }
     void showHome() {
@@ -88,7 +109,26 @@ class XiaodouModel final : public systems::phone::App {
     void updatePage() {
         auto next = GeneratedPage::take();
         if (!next) return;
-        auto *view = next->context ? lvp_ui_embed(next->context, panel_) : nullptr;
+        auto *view = next->context && next->validationError.empty() ? lvp_ui_embed(next->context, panel_) : nullptr;
+        if (!view && next->application && next->validationError.empty())
+            next->validationError = "LVGL could not create controls; simplify the layout and check font names and ranges";
+        if (!next->validationError.empty()) {
+            expectApp_ = true;
+            showHome();
+            if (!retried_) {
+                retried_ = true;
+                std::string prompt = layoutPrompt(next->validationError.c_str());
+                if (!next->envelope.empty())
+                    prompt += "\n待修正的上一版输出：\n" + next->envelope;
+                awaiting_ = xd_submit_text(prompt.c_str()) == ESP_OK;
+                if (awaiting_) {
+                    app_ui::text(status_, "正在修正界面…");
+                    return;
+                }
+            }
+            app_ui::text(status_, "应用生成失败，按住重试");
+            return;
+        }
         if (!view) {
             showHome();
             app_ui::text(status_, "界面加载失败，按住重试");
@@ -97,8 +137,15 @@ class XiaodouModel final : public systems::phone::App {
         dropPage();
         page_ = std::move(next);
         view_ = view;
+        pageStarted_ = lv_tick_get();
+        lvp_tick(page_->context, 0);
+        const auto *program = lvp_get_schema(page_->context)->program;
+        lv_timer_set_period(timer_, program && (program->clock_count || program->timer_count) ? 40 : 100);
         if (page_->usedFallback) page_->fallback.style(view_,reply_);
-        else lv_obj_set_style_bg_color(reply_, lv_color_hex(0x10283d), 0);
+        else {
+            page_->stylePages(view_);
+            lv_obj_set_style_bg_color(reply_, lv_color_hex(0x10283d), 0);
+        }
         app_ui::text(talkCaption_, "按住说话");
         lv_obj_remove_flag(reply_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(home_, LV_OBJ_FLAG_HIDDEN);
@@ -199,6 +246,7 @@ class XiaodouModel final : public systems::phone::App {
     }
     void tick() {
         updatePage();
+        if (page_) lvp_tick(page_->context, lv_tick_elaps(pageStarted_));
         handleAction();
         char binding[96];
         xd_binding_status(binding, sizeof(binding));
@@ -210,12 +258,14 @@ class XiaodouModel final : public systems::phone::App {
                 app_ui::text(status_, error.c_str());
             if (!turn.question.empty()) {
                 queued_ = std::move(turn);
-                app_ui::text(status_, "正在排版…");
+                app_ui::text(status_, "正在生成界面…");
             }
         }
         if (!awaiting_ && !queued_.question.empty()) {
             current_ = std::move(queued_);
             queued_ = {};
+            expectApp_ = asksForApp(current_.question);
+            retried_ = false;
             std::string prompt = layoutPrompt();
             awaiting_ = xd_submit_text(prompt.c_str()) == ESP_OK;
             std::string summary = current_.question + "\n";
@@ -223,13 +273,16 @@ class XiaodouModel final : public systems::phone::App {
             history_.push_back(std::move(summary));
             if (history_.size() > 3) history_.pop_front();
             if (!awaiting_)
-                displayTurn(nullptr);
+                app_ui::text(status_, "模型连接失败，按住重试");
         }
         const char *response = xd_poll();
         if (!response)
             return;
-        if (awaiting_ && !discard_)
-            displayTurn(xd_is_reply() ? response : nullptr);
+        if (awaiting_ && !discard_) {
+            if (xd_is_reply()) displayTurn(response);
+            else if (expectApp_) app_ui::text(status_, "模型请求失败，按住重试");
+            else displayTurn(nullptr);
+        }
         else if (!awaiting_)
             app_ui::text(status_, response);
         awaiting_ = false;

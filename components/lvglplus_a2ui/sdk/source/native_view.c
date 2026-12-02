@@ -61,8 +61,11 @@ static const char *join(builder *b, const char *first, const char *second) {
 }
 static void put_prop(builder *b, lvp_property *props, uint32_t *count, const char *key, const char *v) {
     int property = lookup(properties, key);
-    if (property < 0)
-        lvp_xml_reject(b, "unsupported native widget property");
+    if (property < 0) {
+        char message[96];
+        snprintf(message, sizeof(message), "unsupported widget property %.48s", key);
+        lvp_xml_reject(b, message);
+    }
     if (!strcmp(key, "bg") || !strcmp(key, "color") || !strcmp(key, "borderColor") || !strcmp(key, "bgEnd")) {
         if (strlen(v) != 7 || *v != '#' || strspn(v + 1, "0123456789abcdefABCDEF") != 6)
             lvp_xml_reject(b, "expected #RRGGBB");
@@ -86,8 +89,10 @@ static void put_prop(builder *b, lvp_property *props, uint32_t *count, const cha
         if (strcmp(v, "horizontal") && strcmp(v, "vertical"))
             lvp_xml_reject(b, "invalid gradient direction");
     } else if (!strcmp(key, "hidden") || !strcmp(key, "clip")) {
-        if (strcmp(v, "true") && strcmp(v, "false"))
-            lvp_xml_reject(b, "expected boolean property");
+        if (!strcmp(v, "1")) v = "true";
+        else if (!strcmp(v, "0")) v = "false";
+        else if (strcmp(v, "true") && strcmp(v, "false"))
+            lvp_xml_reject(b, "expected boolean property (true or false)");
     } else if (!strcmp(key, "direction")) {
         if (strcmp(v, "row") && strcmp(v, "column"))
             lvp_xml_reject(b, "invalid layout direction");

@@ -9,16 +9,17 @@
 class GeneratedPage {
   public:
     ~GeneratedPage();
-    static bool request(std::string envelope, ReplyCard fallback, int width, int height);
+    static bool request(std::string envelope, ReplyCard fallback, int width, int height, bool expectApp = false);
     static void cancel();
     static std::unique_ptr<GeneratedPage> take();
     static void registerAssets();
-    bool compile(std::string envelope, int width, int height);
+    bool compile(std::string envelope, int width, int height, bool expectApp = false);
+    void stylePages(lvp_ui *view) const;
     bool handleGame(const char *name, int cell);
     lvp_context *context = nullptr;
     ReplyCard fallback;
-    bool usedFallback = false;
-    std::string envelope, action;
+    bool usedFallback = false, application = false;
+    std::string envelope, action, validationError;
 
   private:
     lvp_a2ui *session_ = nullptr;

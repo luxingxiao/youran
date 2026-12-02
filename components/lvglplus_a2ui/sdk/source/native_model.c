@@ -46,6 +46,17 @@ static void emit(builder *b, expression *e, unsigned op, unsigned index, double 
         lvp_xml_reject(b, "expression is too long");
     e->code[e->count++] = (lvp_instruction){op, index, value};
 }
+typedef struct {
+    const char *name;
+    unsigned arity, op;
+} math_function;
+static const math_function functions[] = {
+    {"sin", 1, LVP_SIN},     {"cos", 1, LVP_COS},     {"abs", 1, LVP_ABS},    {"sqrt", 1, LVP_SQRT},
+    {"floor", 1, LVP_FLOOR}, {"ceil", 1, LVP_CEIL},   {"min", 2, LVP_MIN},    {"max", 2, LVP_MAX},
+    {"hypot", 2, LVP_HYPOT}, {"atan2", 2, LVP_ATAN2}, {"clamp", 3, LVP_CLAMP}};
+static int matches(const char *name, const char *start, size_t len) {
+    return strlen(name) == len && !strncmp(name, start, len);
+}
 static void parse_expr(builder *b, expression *e, unsigned min_prec, unsigned depth) {
     if (depth > 32)
         lvp_xml_reject(b, "expression is too deeply nested");
@@ -65,15 +76,30 @@ static void parse_expr(builder *b, expression *e, unsigned min_prec, unsigned de
         while (isalnum((unsigned char)*e->p) || *e->p == '_' || *e->p == '.')
             e->p++;
         size_t n = (size_t)(e->p - begin);
-        char name[256];
-        if (n >= sizeof(name))
-            lvp_xml_reject(b, "signal name too long");
-        memcpy(name, begin, n);
-        name[n] = 0;
-        if (!strcmp(name, "true") || !strcmp(name, "false"))
-            emit(b, e, LVP_CONST, 0, !strcmp(name, "true"));
+        spaces(e);
+        if (*e->p == '(') {
+            const math_function *fn = NULL;
+            for (unsigned i = 0; i < sizeof(functions) / sizeof(*functions); ++i)
+                if (matches(functions[i].name, begin, n))
+                    fn = functions + i;
+            if (!fn)
+                lvp_xml_reject(b, "unknown expression function");
+            ++e->p;
+            for (unsigned i = 0; i < fn->arity; ++i) {
+                parse_expr(b, e, 1, depth + 1);
+                if (*e->p++ != (i + 1 == fn->arity ? ')' : ','))
+                    lvp_xml_reject(b, "invalid function arguments");
+            }
+            emit(b, e, fn->op, 0, 0);
+        } else if (matches("true", begin, n) || matches("false", begin, n))
+            emit(b, e, LVP_CONST, 0, matches("true", begin, n));
         else {
-            int i = lvp_xml_signal_index(&b->result, name);
+            int i = -1;
+            for (unsigned j = 0; j < b->result.signal_count; ++j)
+                if (matches(b->result.signals[j].name, begin, n)) {
+                    i = (int)j;
+                    break;
+                }
             if (i < 0)
                 lvp_xml_reject(b, "unknown expression signal");
             if (b->result.signals[i].type == LVP_STRING)
@@ -98,7 +124,7 @@ static void parse_expr(builder *b, expression *e, unsigned min_prec, unsigned de
             }
         }
         if (!op || op->precedence < min_prec)
-            return;
+            break;
         e->p += strlen(op->token);
         if (op->op == LVP_AND || op->op == LVP_OR) {
             unsigned branch = e->count;
@@ -122,30 +148,124 @@ static void parse_expr(builder *b, expression *e, unsigned min_prec, unsigned de
             emit(b, e, op->op, 0, 0);
         }
     }
+    if (min_prec == 1 && *e->p == '?') {
+        ++e->p;
+        unsigned condition = e->count;
+        emit(b, e, LVP_JUMP_FALSE, 0, 0);
+        parse_expr(b, e, 1, depth + 1);
+        if (*e->p++ != ':')
+            lvp_xml_reject(b, "expected ':' after conditional");
+        unsigned end = e->count;
+        emit(b, e, LVP_JUMP, 0, 0);
+        e->code[condition].signal = e->count - condition - 1;
+        parse_expr(b, e, 1, depth + 1);
+        e->code[end].signal = e->count - end - 1;
+    }
+}
+static const lvp_instruction *compile_code(builder *b, expression **work, const char *text, uint32_t *count) {
+    if (!*work)
+        *work = lvp_xml_reserve(b, &b->scratch, sizeof(**work));
+    expression *e = *work;
+    e->count = 0;
+    e->p = text;
+    parse_expr(b, e, 1, 0);
+    if (*e->p)
+        lvp_xml_reject(b, "unsupported expression operator");
+    *count = e->count;
+    size_t bytes = e->count * sizeof(*e->code);
+    return memcpy(lvp_xml_reserve(b, &b->schema, bytes), e->code, bytes);
+}
+
+static const char *clock_signal(builder *b, const char *name) {
+    size_t len = strlen(name);
+    if (!len || len > 250)
+        lvp_xml_reject(b, "invalid clock name");
+    char *s = lvp_xml_reserve(b, &b->scratch, len + 4);
+    memcpy(s, name, len);
+    memcpy(s + len, ".ms", 4);
+    return s;
+}
+static int signal_ref(builder *b, const char *name) {
+    if (!*name)
+        return -1;
+    int i = lvp_xml_signal_index(&b->result, name);
+    if (i < 0)
+        lvp_xml_reject(b, "unknown model signal");
+    return i;
+}
+static void compile_action(builder *b, expression **work, element *e, lvp_action_def *a) {
+    const char *guard = lvp_xml_attr(e, "guard");
+    a->guard = compile_code(b, work, *guard ? guard : "true", &a->guard_count);
+    unsigned n = 0;
+    for (element *v = e->child; v; v = v->next)
+        ++n;
+    if (!n || n > LVP_ASSIGNMENT_MAX)
+        lvp_xml_reject(b, "invalid action size");
+    lvp_assignment *sets = lvp_xml_reserve(b, &b->schema, n * sizeof(*sets));
+    a->assignments = sets;
+    for (element *v = e->child; v; v = v->next) {
+        b->line = v->line;
+        if (strcmp(v->tag, "set") || v->child)
+            lvp_xml_reject(b, "action children must be set; put conditions in the action guard attribute");
+        lvp_xml_check_attrs(b, v, "target expression");
+        int target = signal_ref(b, lvp_xml_attr(v, "target"));
+        if (target < 0)
+            lvp_xml_reject(b, "missing assignment target");
+        if (b->result.signals[target].type == LVP_STRING)
+            lvp_xml_reject(b, "actions only set numbers or booleans; use hidden bindings for status messages");
+        for (unsigned j = 0; j < a->assignment_count; ++j)
+            if (sets[j].target == (unsigned)target)
+                lvp_xml_reject(b, "duplicate assignment target");
+        lvp_assignment *set = sets + a->assignment_count++;
+        set->target = (unsigned)target;
+        set->code = compile_code(b, work, lvp_xml_attr(v, "expression"), &set->code_count);
+    }
 }
 void lvp_xml_compile_model(builder *b, element *root) {
     if (strcmp(root->tag, "model") || strcmp(lvp_xml_attr(root, "version"), "1"))
         lvp_xml_reject(b, "expected model version 1");
     lvp_xml_check_attrs(b, root, "version");
-    unsigned ns = 0, nc = 0;
+    unsigned ns = 0, nc = 0, na = 0, nk = 0, nt = 0;
     for (element *e = root->child; e; e = e->next) {
         b->line = e->line;
-        if (!strcmp(e->tag, "signal") || !strcmp(e->tag, "computed"))
-            ns++;
-        else if (!strcmp(e->tag, "command"))
-            nc++;
-        else
+        const char *attrs = NULL;
+        if (!strcmp(e->tag, "signal")) {
+            ++ns;
+            attrs = "name type unit initial timeoutMs choices";
+        } else if (!strcmp(e->tag, "computed")) {
+            ++ns;
+            attrs = "name type unit initial timeoutMs choices expression";
+        } else if (!strcmp(e->tag, "command")) {
+            ++nc;
+            attrs = "name target value";
+        } else if (!strcmp(e->tag, "action")) {
+            ++nc;
+            ++na;
+            attrs = "name guard";
+        } else if (!strcmp(e->tag, "clock")) {
+            ++ns;
+            ++nk;
+            attrs = "name running rate";
+        } else if (!strcmp(e->tag, "timer")) {
+            ++nt;
+            attrs = "clock intervalMs command";
+        } else
             lvp_xml_reject(b, "unsupported native model element");
-        lvp_xml_check_attrs(b, e,
-                            !strcmp(e->tag, "command") ? "name target value"
-                            : !strcmp(e->tag, "signal")
-                                ? "name type unit initial timeoutMs choices"
-                                : "name type unit initial timeoutMs choices expression");
-        if (e->child)
+        lvp_xml_check_attrs(b, e, attrs);
+        if (e->child && strcmp(e->tag, "action"))
             lvp_xml_reject(b, "unexpected nested model element");
     }
-    if (ns > LVP_SIGNAL_MAX || nc > 256)
+    if (ns > LVP_SIGNAL_MAX || nc > 256 || na > LVP_ACTION_MAX || nk > LVP_CLOCK_MAX || nt > LVP_TIMER_MAX)
         lvp_xml_reject(b, "model limit exceeded");
+    lvp_program *program = lvp_xml_reserve(b, &b->schema, sizeof(*program));
+    lvp_action_def *actions = lvp_xml_reserve(b, &b->schema, na * sizeof(*actions));
+    lvp_clock_def *clocks = lvp_xml_reserve(b, &b->schema, nk * sizeof(*clocks));
+    lvp_timer_def *timers = lvp_xml_reserve(b, &b->schema, nt * sizeof(*timers));
+    program->actions = actions;
+    program->clocks = clocks;
+    program->timers = timers;
+    if (na || nk || nt)
+        b->result.program = program;
     lvp_signal_def *signals = lvp_xml_reserve(b, &b->schema, ns * sizeof(*signals));
     uint32_t *order = lvp_xml_reserve(b, &b->schema, ns * sizeof(*order));
     lvp_command_def *commands = lvp_xml_reserve(b, &b->schema, nc * sizeof(*commands));
@@ -154,9 +274,11 @@ void lvp_xml_compile_model(builder *b, element *root) {
     b->result.commands = commands;
     for (element *e = root->child; e; e = e->next) {
         b->line = e->line;
-        if (!strcmp(e->tag, "command"))
+        if (strcmp(e->tag, "signal") && strcmp(e->tag, "computed") && strcmp(e->tag, "clock"))
             continue;
         const char *name = lvp_xml_attr(e, "name"), *type = lvp_xml_attr(e, "type");
+        if (!strcmp(e->tag, "clock"))
+            name = clock_signal(b, name);
         if (!*name || lvp_xml_signal_index(&b->result, name) >= 0)
             lvp_xml_reject(b, "missing or duplicate signal name");
         lvp_signal_def *s = signals + b->result.signal_count++;
@@ -208,7 +330,16 @@ void lvp_xml_compile_model(builder *b, element *root) {
     expression *expr = NULL;
     for (element *e = root->child; e; e = e->next) {
         b->line = e->line;
-        if (!strcmp(e->tag, "command")) {
+        if (!strcmp(e->tag, "timer")) {
+            lvp_timer_def *t = timers + program->timer_count++;
+            const char *clock = lvp_xml_attr(e, "clock");
+            t->clock = *clock ? signal_ref(b, clock_signal(b, clock)) : -1;
+            double ms = numeric(b, lvp_xml_attr(e, "intervalMs"), 0);
+            if (floor(ms) != ms || ms < 40 || ms > 3600000)
+                lvp_xml_reject(b, "timer interval must be 40..3600000 ms");
+            t->interval_ms = (uint32_t)ms;
+            t->command = lvp_xml_copy_text(b, &b->schema, lvp_xml_attr(e, "command"));
+        } else if (!strcmp(e->tag, "command") || !strcmp(e->tag, "action")) {
             lvp_command_def *c = commands + b->result.command_count++;
             if (!*lvp_xml_attr(e, "name"))
                 lvp_xml_reject(b, "missing command name");
@@ -217,6 +348,11 @@ void lvp_xml_compile_model(builder *b, element *root) {
                     lvp_xml_reject(b, "duplicate command name");
             c->name = lvp_xml_copy_text(b, &b->schema, lvp_xml_attr(e, "name"));
             c->signal = -1;
+            if (!strcmp(e->tag, "action")) {
+                lvp_action_def *action = actions + program->action_count++;
+                action->name = c->name;
+                compile_action(b, &expr, e, action);
+            }
             if (*lvp_xml_attr(e, "target")) {
                 c->signal = lvp_xml_signal_index(&b->result, lvp_xml_attr(e, "target"));
                 if (c->signal < 0)
@@ -225,21 +361,26 @@ void lvp_xml_compile_model(builder *b, element *root) {
             c->value = numeric(b, lvp_xml_attr(e, "value"), 0);
         } else {
             if (!strcmp(e->tag, "computed")) {
-                if (!expr)
-                    expr = lvp_xml_reserve(b, &b->scratch, sizeof(*expr));
                 if (signals[i].type == LVP_STRING)
                     lvp_xml_reject(b, "computed strings are unsupported");
-                expr->count = 0;
-                expr->p = lvp_xml_attr(e, "expression");
-                parse_expr(b, expr, 1, 0);
-                if (*expr->p)
-                    lvp_xml_reject(b, "unsupported expression operator");
-                size_t bytes = expr->count * sizeof(*expr->code);
-                signals[i].code = memcpy(lvp_xml_reserve(b, &b->schema, bytes), expr->code, bytes);
-                signals[i].code_count = expr->count;
+                signals[i].code =
+                    compile_code(b, &expr, lvp_xml_attr(e, "expression"), &signals[i].code_count);
+            } else if (!strcmp(e->tag, "clock")) {
+                lvp_clock_def *k = clocks + program->clock_count++;
+                k->signal = i;
+                k->running = signal_ref(b, lvp_xml_attr(e, "running"));
+                k->rate = signal_ref(b, lvp_xml_attr(e, "rate"));
             }
             ++i;
         }
+    }
+    // Periodic work stays on the device. A timer must never submit network requests.
+    for (unsigned t = 0; t < nt; ++t) {
+        unsigned a = 0;
+        while (a < na && strcmp(actions[a].name, timers[t].command))
+            ++a;
+        if (a == na)
+            lvp_xml_reject(b, "timer requires a local action");
     }
     unsigned sorted = 0;
     unsigned char seen[LVP_SIGNAL_MAX] = {0};

@@ -51,8 +51,8 @@ static esp_err_t initialize_provider(void)
     claw_core_config_t cfg = {
         .backend_type = "openai_compatible", .model = "glm-5.3",
         .auth_type = authenticated ? "bearer" : "none", .api_key = authenticated ? key : NULL,
-        .base_url = "https://tokenhub.tencentmaas.com/v1", .timeout_ms = 90000,
-        .system_prompt = "你是小豆，请用中文简短回答。", .max_tokens = 4096,
+        .base_url = "https://tokenhub.tencentmaas.com/v1", .reasoning_effort = "low", .timeout_ms = 300000,
+        .system_prompt = "你是小豆。遵循本次请求的输出格式，完整生成所要求的内容。", .max_tokens = 8192,
         .task_core = tskNO_AFFINITY, .request_queue_len = 1, .response_queue_len = 1,
     };
     esp_err_t err = claw_core_create(&cfg, &core);
