@@ -19,8 +19,9 @@
 static claw_core_handle_t core;
 static uint32_t pending;
 static int expected;
-static char status[2048];
-static bool conversation, reply_ready;
+static char status[160];
+static bool conversation, reply_ready, cancelling;
+static char *reply_text;
 
 static bool authenticated;
 
@@ -51,7 +52,7 @@ static esp_err_t initialize_provider(void)
         .backend_type = "openai_compatible", .model = "glm-5.3",
         .auth_type = authenticated ? "bearer" : "none", .api_key = authenticated ? key : NULL,
         .base_url = "https://tokenhub.tencentmaas.com/v1", .timeout_ms = 90000,
-        .system_prompt = "你是小豆，请用中文简短回答。", .max_tokens = 1024,
+        .system_prompt = "你是小豆，请用中文简短回答。", .max_tokens = 4096,
         .task_core = tskNO_AFFINITY, .request_queue_len = 1, .response_queue_len = 1,
     };
     esp_err_t err = claw_core_create(&cfg, &core);
@@ -120,6 +121,14 @@ esp_err_t xd_submit(void)
     return err;
 }
 
+void xd_cancel_model(void)
+{
+    if (pending) {
+        cancelling = true;
+        claw_core_cancel_request(core, pending);
+    }
+}
+
 const char *xd_poll(void)
 {
     reply_ready = false;
@@ -135,21 +144,29 @@ const char *xd_poll(void)
             return "正在等待模型回复…";
         return NULL;
     }
+    if (cancelling) claw_core_cancel_request(core, pending);
     claw_core_response_t response = {0};
     if (claw_core_receive_for(core, pending, &response, 2) != ESP_OK) return NULL;
+    if (cancelling) {
+        cancelling = conversation = false;
+        pending = 0;
+        claw_core_response_free(&response);
+        return "";
+    }
     if (conversation) {
+        free(reply_text);
+        reply_text = NULL;
         reply_ready = response.status == CLAW_CORE_RESPONSE_STATUS_OK && response.text && response.text[0];
-        snprintf(status, sizeof(status), "%s", reply_ready ? response.text : "模型请求失败，请重试");
-        if (reply_ready && strlen(response.text) >= sizeof(status)) {
-            size_t cut = sizeof(status)-1;
-            while (cut && ((unsigned char)response.text[cut] & 0xc0) == 0x80) --cut;
-            status[cut] = 0;
+        if (reply_ready && strlen(response.text) <= 16384) {
+            reply_text = response.text;
+            response.text = NULL;
         }
+        reply_ready = reply_text != NULL;
         conversation = false;
         pending = 0;
         claw_core_response_free(&response);
         printf("XD_VOICE glm=%d\n", reply_ready);
-        return status;
+        return reply_ready ? reply_text : "模型未返回可用界面";
     }
     char answer[12];
     snprintf(answer, sizeof(answer), "%d", expected);

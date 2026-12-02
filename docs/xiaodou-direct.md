@@ -40,17 +40,21 @@ python scripts/direct-model.py PORT
 打开小豆，按住按钮说话，松开发送。设备以 16 kHz 录入最长 15 秒的音频，通过 WebSocket 将 Opus 音频发给已绑定的小智智能体。一次对话同时产生语音和图文卡片。
 
 - **语音**由小智完成识别、对话和合成。开发板按服务端协商的采样率解码下行 Opus，边接收边播放。点卡片中的「重播」可以重播本轮已播完的小智原声。
-- **屏幕**使用同一轮的用户转写（`stt.text`）和小智逐句下发的播报原文（`tts.sentence_start.text`）。收到 `tts.stop` 并收齐两者后，端侧 ESP-Claw 把它们一起发给 GLM-5.3。GLM 选择天气、步骤、列表或段落。端侧根据返回的布局生成 LVGL Plus A2UI 全屏卡片。即使 GLM 返回其他文字或请求失败，卡片仍可用原文显示。最近三轮已显示的问答保存在内存中。
+- **屏幕**使用同一轮的用户转写（`stt.text`）和小智下发的播报原文（`tts.sentence_start.text`）。收齐文本并收到 `tts.stop` 后，设备通过 ESP-Claw 向 GLM-5.3 发送问题、播报原文和最近三轮问答。模型判断意图，生成小屏应用。页面上的按钮可以直接改变本地状态，也可以把当前操作和页面内容交回 GLM 生成下一页。模型无法返回有效页面时，小豆尝试显示本轮小智的播报原文。
 
-天气概览突出显示地点、时段、温度和对应的本地天气插画。风况、湿度、体感温度和出行建议仅在播报中有对应文字时出现。「查看原文」可来回切换完整答复和概览。多时段或多地点预报可用「切换」浏览至多四组，每组读数须出现在该组对应的原文中。分步回答按原句分组，可用「上一步」「下一步」翻页。长文区域可滚动，操作按钮固定在底部。
+主页和结果页都可以按住说话。按下即停止旧语音、取消旧推理并开始新录音，松开发送。在结果页轻点关闭或短按 BOOT 键返回小豆主页。长按 BOOT 一秒返回桌面。[小智 WebSocket 协议](https://github.com/78/xiaozhi-esp32/blob/main/docs/websocket.md)
 
-轻点关闭按钮或短按 BOOT 键可回到说话按钮，正在播放的回复会继续。长按 BOOT 键一秒返回桌面并停止当前语音。设备升级沿用原分区和绑定凭证。[小智 WebSocket 协议](https://github.com/78/xiaozhi-esp32/blob/main/docs/websocket.md)
+### 端侧生成界面与 Flash 生命周期
+
+GLM 可以返回 `dashboardXml` 与 `modelXml`，也可以返回标准 A2UI `createSurface` 消息。后者由 LVGL Plus 编译成布局和模型 XML。固件把两份 XML 写入 256 KiB 的 SPIFFS 临时分区 `xd_ui`，再通过 LVGL Plus 原生读取器从文件创建界面。每次写入前清除遗留文件，解析结束即删除本次文件。点击、翻格、标旗等本地状态变化只更新内存。首次升级使用 `idf.py flash` 同时更新分区表。[LVGL Plus A2UI 协议](https://github.com/luxingxiao/lvglplus/blob/6402bddfabdc5f3e33fa9baffbd70bdb7ac847ee/docs/lvglplus/a2ui.md)
+
+说「我想玩扫雷」时，模型可以指定标题、雷数和带棋盘插槽的页面 XML。设备将插槽展开成 4 × 4 个 A2UI 按钮，首击安全，空白区域自动展开，支持标旗、胜负判断和重玩。其他意图可以使用 LVGL Plus 的文本、图片、布局、导航、数据绑定和命令。涉及设备外部服务的操作取决于已接入的工具。
 
 小智 WebSocket 和 GLM HTTPS 请求可能同时占用 TLS 缓冲区。新构建默认启用 `CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y`。沿用旧 `sdkconfig` 的开发环境可在 `idf.py menuconfig` 的 mbedTLS 内存分配设置中选择外部 RAM 后重新构建。
 
 激活客户端基于 Waveshare ESP32-S3-Touch-AMOLED 示例的 XiaozhiActivationClient（Apache-2.0）。语音连接使用小智 OTA 返回的设备专属 WebSocket 配置。小智令牌和 TokenHub 密钥用于各自服务。
 
-### 板端验证记录
+### 历史固件的板端验证记录
 
 - 情境卡片在 466 × 466 圆屏上验证。「北京今天的天气怎么样」音频样本经小智和 GLM 生成天气概览，已核对板端渲染截图、原文切换及原声重播。另用固定答复验证两期预报切换、缺乏原文依据的指标剔除，以及步骤前后翻页。另一次 GLM 返回空内容时，设备显示了原文。
 
