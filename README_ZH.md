@@ -1,14 +1,12 @@
-# 03_esp-brookesia
+# 悠然
 
 [English](README.md) | [简体中文](README_ZH.md)
 
-## 功能
+悠然是我用 ESP32-S3-Touch-AMOLED-1.75C 开发板给两个孩子悠悠和然然做的小玩具。我希望她们玩着玩着，会好奇手指点在屏幕上，小板子怎么就知道了。做这个玩具，就是想让她们从这些小问题开始，对智能硬件产生兴趣。
 
-运行 ESP-Brookesia 手机风格界面及悠然内置应用。
+## 可以怎么玩
 
-## 硬件需求
-
-- ESP32-S3-Touch-AMOLED-1.75C 开发板
+在 ESP-Brookesia 触屏桌面上点开游戏，悠悠和然然可以玩一局井字棋，也可以在 2048 里试着把相同的数字合在一起。项目里还有一个叫「小豆」的 AI 助手（Agent）。
 
 ## 怎么运行
 
@@ -23,7 +21,7 @@ idf.py set-target esp32s3 build flash monitor
 ## 常见问题
 
 - LVGL 任务使用 40 KB 的 PSRAM 栈（`main/main.cpp` 的 `LVGL_TASK_STACK_SIZE`）。除非已在全部受支持的 ESP-IDF 版本上重新做过硬件验证，否则不要改动它和 `sdkconfig.defaults` 里的内存相关选项。
-- 更新 LVGL、显示、触摸、音频或 Brookesia 依赖前，先确认本示例在全部受支持的 ESP-IDF 版本上仍能构建。如果新的 Brookesia 版本改变了支持的 ESP-IDF 范围，请同步更新示例清单和本文档。
+- 更新 LVGL、显示、触摸、音频或 Brookesia 依赖前，先确认本项目在全部受支持的 ESP-IDF 版本上仍能构建。如果新的 Brookesia 版本改变了支持的 ESP-IDF 范围，请同步更新项目清单和本文档。
 - 构建通过不代表显示、触摸、PMU 和传感器初始化正常，这些仍需在开发板上检查。
 
 ## 设备操作
