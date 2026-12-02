@@ -29,6 +29,29 @@ dependencies:
       path: components/bsp_extra
       type: local
     version: 0.1.0
+  claw_endpoint:
+    dependencies:
+    - name: claw_utils
+      path: ../claw_utils
+    source:
+      path: third_party/esp-claw/components/claw_modules/claw_endpoint
+      type: local
+    version: '*'
+  claw_http:
+    dependencies:
+    - name: claw_endpoint
+      path: ../claw_endpoint
+      public: true
+    source:
+      path: third_party/esp-claw/components/claw_modules/claw_http
+      type: local
+    version: '*'
+  claw_utils:
+    dependencies: []
+    source:
+      path: third_party/esp-claw/components/claw_modules/claw_utils
+      type: local
+    version: '*'
   espressif/button:
     component_hash: 26345e8700d3c6435925f9a8f246d224f9c1b99f937c243fe400844eec514b4a
     dependencies:
@@ -83,6 +106,16 @@ dependencies:
       registry_url: https://components.espressif.com/
       type: service
     version: 0.3.0
+  espressif/esp_audio_codec:
+    component_hash: 16e2880dbdd5a72264051f750f33a6e5a38fd25621c83e3a32a85a152d2d2643
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=4.4'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 2.5.0
   espressif/esp_codec_dev:
     component_hash: df70f10af8d7b922add7b9d07372c9c97ab356e58d72b7a892050227c2d44348
     dependencies:
@@ -276,6 +309,16 @@ dependencies:
     - esp32c61
     - esp32h4
     version: 1.0.2
+  espressif/esp_websocket_client:
+    component_hash: dc00233af846f3a744ada283a300e0d586040aadc3ee67361645ecdce4523672
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.0'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.8.0
   espressif/freetype:
     component_hash: f31808b6826df6aa58713e7fc7bcdafaa9c28fab47d2b9e9684dac6d89e3aea3
     dependencies:
@@ -445,6 +488,9 @@ dependencies:
       type: service
     version: 2.0.0
 direct_dependencies:
+- claw_endpoint
+- claw_http
+- claw_utils
 - espressif/app_support
 - espressif/battery_service
 - espressif/brookesia_app_settings
@@ -454,13 +500,15 @@ direct_dependencies:
 - espressif/cmake_utilities
 - espressif/esp-boost
 - espressif/esp-lib-utils
+- espressif/esp_audio_codec
 - espressif/esp_mmap_assets
+- espressif/esp_websocket_client
 - espressif/location_service
 - espressif/network_service
 - espressif2022/image_player
 - idf
 - lvgl/lvgl
 - waveshare/esp32_s3_touch_amoled_1_75c
-manifest_hash: 2ac84aeeb06860ccada05b498cb982f41bb37c4dd928bc7f46de3c847ac8f5eb
+manifest_hash: 283379cb5204ab924a6e2427a716c55f0fb4eb2ba3405fb4b904542862a9d9f0
 target: esp32s3
 version: 3.0.0

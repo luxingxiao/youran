@@ -8,7 +8,7 @@
 #include <cstring>
 #include <new>
 LV_IMAGE_DECLARE(img_app_weather);
-LV_FONT_DECLARE(lv_font_zh_cn_16);
+LV_FONT_DECLARE(lv_font_zh_cn_20);
 using namespace app_ui;
 namespace {
 constexpr uint32_t PAPER = 0xf6faf8, TEXT = 0x20362e, SECONDARY = 0x6a7e74;
@@ -44,29 +44,29 @@ bool Weather::init()
 bool Weather::run() {
     root_=box(lv_screen_active(),0,0,360,360,PAPER,0);
     toolbar_button(root_,LV_SYMBOL_LEFT,76,0,event,this);
-    label(root_,"天气",120,46,122,&lv_font_zh_cn_16,TEXT);
+    label(root_,"天气",120,46,122,&lv_font_zh_cn_20,TEXT);
     refresh_button_=toolbar_button(root_,LV_SYMBOL_REFRESH,248,1,event,this);
-    city_=label(root_,"天气",66,88,228,&lv_font_zh_cn_16,TEXT);
+    city_=label(root_,"天气",66,88,228,&lv_font_zh_cn_20,TEXT);
     lv_obj_set_style_text_align(city_,LV_TEXT_ALIGN_CENTER,0); single_line(city_);
-    date_=label(root_,"--",66,119,228,&lv_font_zh_cn_16,SECONDARY);
+    date_=label(root_,"--",66,119,228,&lv_font_zh_cn_20,SECONDARY);
     lv_obj_set_style_text_align(date_,LV_TEXT_ALIGN_CENTER,0); single_line(date_);
     icon_=lv_image_create(root_); lv_image_set_src(icon_,&weather_icons[WEATHER_UNKNOWN]);
     lv_image_set_pivot(icon_,0,0); lv_image_set_scale(icon_,round_ui::px(144));
     lv_obj_set_pos(icon_, round_ui::px(205), round_ui::px(144));
     temp_=label(root_,"-- C",66,155,148,&lv_font_montserrat_42,TEXT); single_line(temp_);
-    condition_=label(root_,"等待天气数据",66,204,228,&lv_font_zh_cn_16,TEXT);
+    condition_=label(root_,"等待天气数据",66,204,228,&lv_font_zh_cn_20,TEXT);
     lv_obj_set_style_text_align(condition_,LV_TEXT_ALIGN_CENTER,0); single_line(condition_);
-    auto *details=box(root_,66,234,228,60,0xffffff,10);
+    auto *details=box(root_,66,234,228,65,0xffffff,10);
     box(details,112,8,1,44,RULE,0);
-    label(details,"湿度",12,8,96,&lv_font_zh_cn_16,SECONDARY);
-    label(details,"风速",126,8,96,&lv_font_zh_cn_16,SECONDARY);
+    label(details,"湿度",12,8,96,&lv_font_zh_cn_20,SECONDARY);
+    label(details,"风速",126,8,96,&lv_font_zh_cn_20,SECONDARY);
     humidity_=label(details,"-- %",12,28,96,&lv_font_montserrat_26,TEXT);
     wind_=label(details,"-- m/s",126,26,96,&lv_font_montserrat_20,TEXT); single_line(wind_);
-    direction_=label(details,"--",126,46,96,&lv_font_zh_cn_16,SECONDARY); single_line(direction_);
+    direction_=label(details,"--",126,46,96,&lv_font_zh_cn_20,SECONDARY); single_line(direction_);
     status_dot_=box(root_,102,307,6,6,SECONDARY,LV_RADIUS_CIRCLE);
-    status_=label(root_,"等待 Wi-Fi",114,302,150,&lv_font_zh_cn_16,SECONDARY); single_line(status_);
-    message_=label(root_,"",102,322,156,&lv_font_zh_cn_16,SECONDARY);
-    lv_obj_set_height(message_, round_ui::px(16)); lv_label_set_long_mode(message_,LV_LABEL_LONG_SCROLL_CIRCULAR);
+    status_=label(root_,"等待 Wi-Fi",114,302,150,&lv_font_zh_cn_20,SECONDARY); single_line(status_);
+    message_=label(root_,"",102,322,156,&lv_font_zh_cn_20,SECONDARY);
+    lv_obj_set_height(message_, lv_font_zh_cn_20.line_height); lv_label_set_long_mode(message_,LV_LABEL_LONG_SCROLL_CIRCULAR);
     icon_condition_=-1; status_color_=0;
     timer_=lv_timer_create(poll,500,this);
     if(!timer_) { close(); return false; }

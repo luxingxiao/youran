@@ -16,7 +16,7 @@ idf.py set-target esp32s3 build flash monitor
 
 ## 预期现象
 
-屏幕显示带状态栏时钟和应用图标的主屏，可通过触摸切换界面、打开内置应用。
+开机进入桌面，点击「小豆」图标打开 Agent。首次联网后按屏幕验证码绑定小智设备，之后按住说话，松开发送。构建前运行 `git submodule update --init third_party/esp-claw`。凭证配置和验收步骤见[小豆通过 Wi-Fi 调用 GLM-5.3](docs/xiaodou-direct.md)。
 
 ## 常见问题
 

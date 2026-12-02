@@ -31,7 +31,14 @@ static void poll_home_button(lv_timer_t *timer)
     static uint32_t pressed_at;
     static bool tracking, handled;
     bool pressed = false;
-    if (bsp_button_get_pressed(BSP_BUTTON_ID_BOOT, &pressed) != ESP_OK || !pressed) {
+    if (bsp_button_get_pressed(BSP_BUTTON_ID_BOOT, &pressed) != ESP_OK) return;
+    if (!pressed) {
+        if (tracking && !handled) {
+            auto *phone = static_cast<Phone *>(lv_timer_get_user_data(timer));
+            auto *app = phone->getManager().getActiveApp();
+            if (app && strcmp(app->getName(), "小豆") == 0)
+                phone->sendNavigateEvent(systems::base::Manager::NavigateType::BACK);
+        }
         tracking = handled = false;
         return;
     }

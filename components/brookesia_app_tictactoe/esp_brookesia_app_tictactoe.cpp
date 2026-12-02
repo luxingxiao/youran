@@ -19,7 +19,7 @@ using namespace esp_brookesia::gui;
 using namespace esp_brookesia::systems;
 
 LV_IMG_DECLARE(esp_brookesia_app_icon_tictactoe_112_112);
-LV_FONT_DECLARE(lv_font_zh_cn_16);
+LV_FONT_DECLARE(lv_font_zh_cn_20);
 
 namespace esp_brookesia::apps {
 
@@ -280,7 +280,7 @@ bool TicTacToe::run(void)
     lv_obj_t *title = lv_label_create(scr);
     lv_label_set_text(title, "井字棋");
     lv_obj_set_style_text_color(title, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_set_style_text_font(title, &lv_font_zh_cn_16, 0);
+    lv_obj_set_style_text_font(title, &lv_font_zh_cn_20, 0);
     lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 8);
 
     auto *back_button = lv_button_create(scr);
@@ -297,7 +297,7 @@ bool TicTacToe::run(void)
     _status_label = lv_label_create(scr);
     lv_label_set_text(_status_label, "你的回合（X）");
     lv_obj_set_style_text_color(_status_label, lv_color_hex(0x93C5FD), 0);
-    lv_obj_set_style_text_font(_status_label, &lv_font_zh_cn_16, 0);
+    lv_obj_set_style_text_font(_status_label, &lv_font_zh_cn_20, 0);
     lv_obj_align(_status_label, LV_ALIGN_TOP_MID, 0, 42);
 
     /* 模式切换按钮（位于状态栏下方） */
@@ -313,7 +313,7 @@ bool TicTacToe::run(void)
     _mode_btn_lbl = lv_label_create(_mode_btn);
     lv_obj_center(_mode_btn_lbl);
     lv_obj_set_style_text_color(_mode_btn_lbl, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_set_style_text_font(_mode_btn_lbl, &lv_font_zh_cn_16, 0);
+    lv_obj_set_style_text_font(_mode_btn_lbl, &lv_font_zh_cn_20, 0);
 
     lv_obj_add_event_cb(_mode_btn, mode_event_cb, LV_EVENT_CLICKED, this);
 
@@ -362,7 +362,7 @@ bool TicTacToe::run(void)
     lv_label_set_text(restart_lbl, "重新开始");
     lv_obj_center(restart_lbl);
     lv_obj_set_style_text_color(restart_lbl, lv_color_hex(0xFFFFFF), 0);
-    lv_obj_set_style_text_font(restart_lbl, &lv_font_zh_cn_16, 0);
+    lv_obj_set_style_text_font(restart_lbl, &lv_font_zh_cn_20, 0);
 
     lv_obj_add_event_cb(_restart_btn, restart_event_cb, LV_EVENT_CLICKED, this);
 

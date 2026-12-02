@@ -5,7 +5,7 @@
 extern "C" {
 #endif
 
-LV_FONT_DECLARE(lv_font_zh_cn_16);
+LV_FONT_DECLARE(lv_font_zh_cn_20);
 
 #ifdef __cplusplus
 }

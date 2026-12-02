@@ -10,7 +10,7 @@
 #include <atomic>
 #include <cstring>
 
-LV_FONT_DECLARE(lv_font_zh_cn_16);
+LV_FONT_DECLARE(lv_font_zh_cn_20);
 
 namespace app_ui {
 constexpr uint32_t BG=0xf3f6fb, INK=0x1d2b42, MUTED=0x78859a, BLUE=0x376df6;
@@ -18,7 +18,7 @@ inline lv_obj_t *box(lv_obj_t *parent,int x,int y,int w,int h,uint32_t color=0xf
     auto *o=lv_obj_create(parent); lv_obj_remove_style_all(o);
     lv_obj_set_pos(o, round_ui::px(x), round_ui::px(y)); lv_obj_set_size(o, round_ui::px(w), round_ui::px(h));
     lv_obj_set_style_bg_color(o,lv_color_hex(color),0); lv_obj_set_style_bg_opa(o,LV_OPA_COVER,0);
-    lv_obj_set_style_radius(o, radius == LV_RADIUS_CIRCLE ? LV_RADIUS_CIRCLE : round_ui::px(radius), 0); lv_obj_remove_flag(o,LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_CLICKABLE); return o;
+    lv_obj_set_style_radius(o, radius == LV_RADIUS_CIRCLE ? LV_RADIUS_CIRCLE : round_ui::px(radius), 0); lv_obj_remove_flag(o,static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_SCROLLABLE|LV_OBJ_FLAG_CLICKABLE)); return o;
 }
 inline lv_obj_t *label(lv_obj_t *p,const char *s,int x,int y,int w=296,const lv_font_t *font=&lv_font_montserrat_20,uint32_t color=INK) {
     auto *o=lv_label_create(p); lv_obj_set_pos(o, round_ui::px(x), round_ui::px(y)); lv_obj_set_width(o, round_ui::px(w));
@@ -32,7 +32,7 @@ inline lv_obj_t *button(lv_obj_t *p,const char *s,int x,int y,int w,int h,int ac
     lv_obj_set_style_opa(o,LV_OPA_40,LV_STATE_DISABLED);
     lv_obj_set_user_data(o,reinterpret_cast<void *>(static_cast<intptr_t>(action)));
     lv_obj_add_event_cb(o,cb,LV_EVENT_CLICKED,ctx);
-    auto *l=label(o,s,0,0,w,&lv_font_zh_cn_16,primary?0xffffff:INK);
+    auto *l=label(o,s,0,0,w,&lv_font_zh_cn_20,primary?0xffffff:INK);
     lv_obj_set_style_text_align(l,LV_TEXT_ALIGN_CENTER,0); lv_obj_center(l); return o;
 }
 inline int action(lv_event_t *e) { return static_cast<int>(reinterpret_cast<intptr_t>(lv_obj_get_user_data(static_cast<lv_obj_t *>(lv_event_get_target(e))))); }
@@ -40,7 +40,7 @@ inline void enabled(lv_obj_t *o,bool yes) { if(yes) lv_obj_remove_state(o,LV_STA
 inline lv_obj_t *screen(const char *title,lv_event_cb_t cb,void *ctx) {
     auto *root=box(lv_screen_active(),0,0,360,360,BG,0);
     button(root,LV_SYMBOL_LEFT,76,40,36,36,0,cb,ctx);
-    auto *heading=label(root,title,118,46,166,&lv_font_zh_cn_16);
+    auto *heading=label(root,title,118,46,166,&lv_font_zh_cn_20);
     lv_label_set_long_mode(heading,LV_LABEL_LONG_DOT);
     return root;
 }

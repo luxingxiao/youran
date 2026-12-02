@@ -16,7 +16,7 @@
 #include <new>
 
 LV_IMAGE_DECLARE(img_app_specanalyzer);
-LV_FONT_DECLARE(lv_font_zh_cn_16);
+LV_FONT_DECLARE(lv_font_zh_cn_20);
 namespace {
 constexpr uint32_t RATE = 16000, SECONDS = 10, MAX_FRAMES = RATE * SECONDS;
 constexpr size_t BLOCK_FRAMES = 320, MIC_SLOTS[] = {0, 1};
@@ -53,7 +53,7 @@ lv_obj_t *button(lv_obj_t *parent, const char *caption, int x, int y, int width,
     lv_obj_set_style_border_width(obj, 1, 0);
     lv_obj_set_style_border_color(obj, lv_color_black(), 0);
     lv_obj_set_style_radius(obj, round_ui::px(8), 0);
-    lv_obj_set_style_text_font(obj, &lv_font_zh_cn_16, 0);
+    lv_obj_set_style_text_font(obj, &lv_font_zh_cn_20, 0);
     lv_obj_set_style_text_color(obj, lv_color_black(), 0);
     lv_obj_set_style_bg_color(obj, lv_color_black(), LV_STATE_PRESSED);
     lv_obj_set_style_text_color(obj, lv_color_white(), LV_STATE_PRESSED);
@@ -94,8 +94,8 @@ void MicTest::error(View &view, const char *message, esp_err_t code)
 MicTest::Meter MicTest::createMeter(const char *name, int y)
 {
     Meter meter;
-    label(root_, name, 66, y, 60, &lv_font_zh_cn_16);
-    meter.result = label(root_, "实时", 132, y + 3, 76, &lv_font_zh_cn_16);
+    label(root_, name, 66, y, 60, &lv_font_zh_cn_20);
+    meter.result = label(root_, "实时", 132, y + 3, 76, &lv_font_zh_cn_20);
     meter.value = label(root_, "-- dBFS", 210, y + 3, 84, &lv_font_montserrat_18);
     lv_obj_set_style_text_align(meter.value, LV_TEXT_ALIGN_RIGHT, 0);
     meter.bar = lv_bar_create(root_);
@@ -117,9 +117,9 @@ bool MicTest::run()
     root_ = app_ui::screen("麦克风测试", backEvent, this);
     meters_[0] = createMeter("MIC1", 92);
     meters_[1] = createMeter("MIC2", 144);
-    status_ = label(root_, "正在启动音频...", 66, 200, 228, &lv_font_zh_cn_16);
-    time_ = label(root_, "0.0 / 10.0 秒", 76, 226, 132, &lv_font_zh_cn_16);
-    volume_ = label(root_, "", 210, 228, 74, &lv_font_zh_cn_16);
+    status_ = label(root_, "正在启动音频...", 66, 200, 228, &lv_font_zh_cn_20);
+    time_ = label(root_, "0.0 / 10.0 秒", 76, 226, 132, &lv_font_zh_cn_20);
+    volume_ = label(root_, "", 210, 228, 74, &lv_font_zh_cn_20);
     lv_obj_set_style_text_align(volume_, LV_TEXT_ALIGN_RIGHT, 0);
     progress_ = lv_bar_create(root_);
     lv_obj_remove_style_all(progress_);

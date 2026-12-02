@@ -10,7 +10,7 @@
 #include <new>
 LV_IMAGE_DECLARE(img_app_musicplayer);
 LV_IMAGE_DECLARE(img_app_music_cover_1);
-LV_FONT_DECLARE(lv_font_zh_cn_16);
+LV_FONT_DECLARE(lv_font_zh_cn_20);
 using namespace app_ui;
 namespace esp_brookesia::apps {
 Music *Music::instance_;
@@ -24,9 +24,9 @@ bool Music::run() {
     auto *cover=lv_image_create(root_); lv_image_set_src(cover,&img_app_music_cover_1);
     lv_image_set_pivot(cover,0,0); lv_image_set_scale(cover,round_ui::px(128));
     lv_obj_set_pos(cover, (BSP_LCD_H_RES-img_app_music_cover_1.header.w*round_ui::px(128)/256)/2, round_ui::px(98));
-    title_=label(root_,"本地音乐",56,208,248,&lv_font_zh_cn_16);
+    title_=label(root_,"本地音乐",56,208,248,&lv_font_zh_cn_20);
     lv_obj_set_style_text_align(title_,LV_TEXT_ALIGN_CENTER,0); lv_label_set_long_mode(title_,LV_LABEL_LONG_MODE_DOTS);
-    state_=label(root_,"内置音乐",56,234,248,&lv_font_zh_cn_16,MUTED);
+    state_=label(root_,"内置音乐",56,234,248,&lv_font_zh_cn_20,MUTED);
     lv_obj_set_style_text_align(state_,LV_TEXT_ALIGN_CENTER,0);
     progress_=lv_bar_create(root_); lv_obj_set_pos(progress_, round_ui::px(70), round_ui::px(258)); lv_obj_set_size(progress_, round_ui::px(220), round_ui::px(5)); lv_bar_set_range(progress_,0,1000);
     lv_obj_set_style_bg_color(progress_,lv_color_hex(0xdce4f1),0); lv_obj_set_style_bg_color(progress_,lv_color_hex(BLUE),LV_PART_INDICATOR);

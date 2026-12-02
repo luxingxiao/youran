@@ -5,7 +5,7 @@
  */
 #pragma once
 
-#include "lv_font_zh_cn_16.h"
+#include "lv_font_zh_cn_20.h"
 
 #include "systems/phone/widgets/app_launcher/esp_brookesia_app_launcher.hpp"
 
@@ -21,7 +21,7 @@ constexpr AppLauncherIcon::Data STYLESHEET_DEFAULT_DARK_APP_LAUNCHER_ICON_DATA =
         .press_size = gui::StyleSize::SQUARE(88),
     },
     .label = {
-        .text_font = gui::StyleFont::CUSTOM_SIZE(16, &lv_font_zh_cn_16),
+        .text_font = gui::StyleFont::CUSTOM_SIZE(20, &lv_font_zh_cn_20),
         .text_color = gui::StyleColor::COLOR(0xFFFFFF),
     },
 };

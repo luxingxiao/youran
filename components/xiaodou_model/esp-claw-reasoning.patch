@@ -1,0 +1,52 @@
+--- a/claw_llm_backend_openai_compatible.c
++++ b/claw_llm_backend_openai_compatible.c
+@@ -17,6 +17,7 @@
+ typedef struct {
+     claw_endpoint_handle_t endpoint;
+     char *model;
++    char *reasoning_effort;
+     uint32_t timeout_ms;
+     uint32_t max_tokens;
+     size_t image_max_bytes;
+@@ -209,6 +210,9 @@
+
+     cJSON_AddStringToObject(body, "model", ctx->model);
+     cJSON_AddNumberToObject(body, profile->max_tokens_field, ctx->max_tokens);
++    if (ctx->reasoning_effort) {
++        cJSON_AddStringToObject(body, "reasoning_effort", ctx->reasoning_effort);
++    }
+
+     cJSON_AddStringToObject(system_msg, "role", "system");
+     cJSON_AddStringToObject(system_msg, "content", request->system_prompt);
+@@ -284,8 +288,13 @@
+     ctx->timeout_ms = config->timeout_ms;
+     ctx->max_tokens = config->max_tokens;
+     ctx->image_max_bytes = config->image_max_bytes;
+-    if (!ctx->model) {
++    if (config->reasoning_effort && config->reasoning_effort[0]) {
++        ctx->reasoning_effort = strdup(config->reasoning_effort);
++    }
++    if (!ctx->model || (config->reasoning_effort && config->reasoning_effort[0] && !ctx->reasoning_effort)) {
+         *out_error_message = dup_printf("Out of memory copying backend config");
++        free(ctx->model);
++        free(ctx->reasoning_effort);
+         free(ctx);
+         return ESP_ERR_NO_MEM;
+     }
+@@ -398,6 +407,9 @@
+
+     cJSON_AddStringToObject(body, "model", ctx->model);
+     cJSON_AddNumberToObject(body, profile->max_tokens_field, ctx->max_tokens);
++    if (ctx->reasoning_effort) {
++        cJSON_AddStringToObject(body, "reasoning_effort", ctx->reasoning_effort);
++    }
+
+     cJSON_AddStringToObject(system_msg, "role", "system");
+     cJSON_AddStringToObject(system_msg, "content", request->system_prompt ? request->system_prompt : "");
+@@ -479,5 +491,6 @@
+     }
+
+     free(ctx->model);
++    free(ctx->reasoning_effort);
+     free(ctx);
+ }
