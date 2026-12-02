@@ -1,4 +1,5 @@
 #include "speech.hpp"
+#include "file_tool.hpp"
 #include "binding.hpp"
 #include "bsp/board.h"
 #include "cJSON.h"
@@ -127,6 +128,10 @@ struct Session {
             if (cJSON_IsNumber(ms))
                 s.audio.frame_ms = ms->valueint;
             s.hello = !s.session_id.empty();
+        } else if (type == "mcp" && !cancelled && s.hello) {
+            auto reply = xd_file_rpc(cJSON_GetObjectItemCaseSensitive(json, "payload"), s.session_id);
+            if (!reply.empty())
+                esp_websocket_client_send_text(p.client, reply.data(), reply.size(), pdMS_TO_TICKS(3000));
         } else if (type == "stt" && !s.got_text) {
             auto text = field("text");
             if (!text.empty()) {
@@ -317,7 +322,7 @@ void converse(const int16_t *pcm, int samples) {
     cfg.crt_bundle_attach = esp_crt_bundle_attach;
     cfg.disable_auto_reconnect = true;
     cfg.network_timeout_ms = 10000;
-    cfg.task_stack = 6144;
+    cfg.task_stack = 8192;
     cfg.buffer_size = 2048;
     auto audio = std::make_shared<AudioReply>();
     auto ws = audio->data ? esp_websocket_client_init(&cfg) : nullptr;
@@ -329,7 +334,7 @@ void converse(const int16_t *pcm, int samples) {
     esp_websocket_register_events(ws, WEBSOCKET_EVENT_ANY, Session::event, &s);
     bool started = esp_websocket_client_start(ws) == ESP_OK;
     const char *hello =
-        R"({"type":"hello","version":1,"transport":"websocket","audio_params":{"format":"opus","sample_rate":16000,"channels":1,"frame_duration":60}})";
+        R"({"type":"hello","version":1,"transport":"websocket","features":{"mcp":true},"audio_params":{"format":"opus","sample_rate":16000,"channels":1,"frame_duration":60}})";
     bool ok = started && s.wait(s.connected, 12000) && sendText(ws, hello) && s.wait(s.hello, 8000) &&
               listen(ws, s.session_id, "start") && upload(ws, pcm, samples) &&
               listen(ws, s.session_id, "stop");
